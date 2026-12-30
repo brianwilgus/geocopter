@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { inflateRawSync } from 'node:zlib';
+import { Session, RULES, borderCheck } from '../src/session.js';
+import { Quality, LEVELS } from '../src/quality.js';
+import { FONT } from '../src/font.js';
+import { findGround, randomStart, patch } from '../src/ground.js';
+
+const load = (id) => { const p = JSON.parse(readFileSync(`packs/${id}.json`)); const raw = inflateRawSync(readFileSync(`packs/${id}.bin`)); return { ...p, map: raw.subarray(0, p.width * p.height), raw }; };
+const packs = JSON.parse(readFileSync('packs/index.json')).map(load), ga = packs.find((p) => p.id === 'georgia');
+const run = (s, sec, pos) => { const ev = []; for (let t = 0; t < sec; t += 1 / 60) { const e = s.update(1 / 60, pos); if (e) ev.push(e); } return ev; };
+
+test('flying over the target finds it once, then the next city comes up', () => {
+  const s = new Session(ga, ga.sets[0]), pos = { ...ga.start }; s.begin(pos);
+  const t = s.target; pos.x = t.x; pos.y = t.y;
+  assert.equal(s.update(1 / 60, pos), 'found'); assert.equal(t.status, 'found'); assert.ok(s.score >= 100 && s.score <= 200);
+  assert.deepEqual(run(s, RULES.verdict + 0.05, { x: 0, y: 0 }), ['next']); assert.notEqual(s.target, t);
+});
+test('running out of time marks the city missed, and the round ends after the last city', () => {
+  const s = new Session(ga, ga.sets[0]), pos = { x: 0, y: 0 }; s.begin(pos);
+  const ev = run(s, 1000, pos); assert.equal(ev.filter((e) => e === 'missed').length, 10); assert.equal(ev.at(-1), 'done');
+  assert.ok(s.items.every((i) => i.status === 'missed')); assert.equal(s.score, 0);
+});
+test('the clock waits while the destination is being announced', () => {
+  const s = new Session(ga, ga.sets[0]); s.begin({ x: 0, y: 0 }); run(s, RULES.brief - 0.1, { x: 0, y: 0 }); assert.equal(s.left, s.limit);
+});
+test('glow is off when far, starts close in, and rises toward the city', () => {
+  const s = new Session(ga, ga.sets[0]); s.begin(ga.start); const t = s.target, at = (d) => s.glow({ x: t.x + d, y: t.y });
+  assert.equal(at(t.r + RULES.glow + 1), 0); assert.ok(at(t.r + 20) > 0); assert.ok(at(t.r + 5) > at(t.r + 20));
+});
+test('every city is reachable in time at full speed from anywhere in the region', () => {
+  for (const p of packs) for (const set of p.sets) assert.ok(set.time.factor >= 1.5 && set.time.base >= 5, set.id);
+});
+for (const p of packs) {
+  test(`${p.id}: sets, targets and text are valid`, () => {
+    assert.equal(p.raw.length, p.width * p.height + p.overview.w * p.overview.h); assert.ok(p.palette.length <= 128);
+    for (const s of p.sets) { assert.equal(new Set(s.targets).size, s.targets.length); for (const t of s.targets) assert.ok(p.targets[t], t); }
+    for (const x of [...Object.values(p.targets).map((t) => t.name), ...p.water.map((w) => w.text)]) for (const c of x) assert.ok(c === ' ' || FONT.small.glyphs[c], `${x}: ${c}`);
+    for (const t of Object.values(p.targets)) for (const c of t.name) assert.ok(c === ' ' || FONT.big.glyphs[c], t.name);
+  });
+  test(`${p.id}: cities are inside the border and catch areas never overlap`, () => {
+    const ts = Object.values(p.targets); assert.equal(borderCheck(p.outline, p.start.x, p.start.y).outside, 0);
+    for (const t of ts) { assert.ok(borderCheck(p.outline, t.x, t.y).outside < RULES.edgeGrace, t.name); for (const u of ts) if (u !== t) assert.ok(Math.hypot(t.x - u.x, t.y - u.y) > t.r + u.r + RULES.glow, `${t.name}/${u.name}`); }
+  });
+}
+test('Georgia distances match reality (straight-line km)', () => {
+  const km = (a, b) => (Math.hypot(ga.targets[a].x - ga.targets[b].x, ga.targets[a].y - ga.targets[b].y) * ga.metersPerPixel) / 1000;
+  const hav = ([a, b], [c, d]) => { const R = Math.PI / 180, q = Math.sin(((d - b) * R) / 2) ** 2 + Math.cos(b * R) * Math.cos(d * R) * Math.sin(((c - a) * R) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(q)); };
+  const P = { atlanta: [-84.39, 33.755], savannah: [-81.093, 32.078], valdosta: [-83.279, 30.832], dalton: [-84.97, 34.77], columbus: [-84.99, 32.465], augusta: [-81.966, 33.4735] };
+  for (const [a, b] of [['atlanta', 'savannah'], ['dalton', 'valdosta'], ['columbus', 'augusta'], ['columbus', 'savannah']]) assert.ok(Math.abs(km(a, b) / hav(P[a], P[b]) - 1) < 0.01, `${a}-${b} ${km(a, b)}`);
+});
+test('border check gives the distance and way back', () => {
+  const sq = [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]]; assert.equal(borderCheck(sq, 5, 5).outside, 0); assert.deepEqual(borderCheck(sq, 14, 5), { outside: 4, x: 10, y: 5 });
+});
+test('graphics step down when slow, and come back if that did not help', () => {
+  const feed = (q, ms, sec) => { for (let t = 0; t < sec * 1000; t += ms(q)) q.frame(ms(q)); };
+  const smooth = new Quality(); feed(smooth, () => 16.67, 10); assert.equal(smooth.level, 0);
+  const slow = new Quality(); feed(slow, (q) => [25, 20, 16.6, 16.6][q.level], 20); assert.equal(slow.level, 2);
+  const capped = new Quality(); feed(capped, () => 20, 30); assert.equal(capped.level, 0); assert.ok(LEVELS.length > 1);
+});
+test('practice has no clock, and skipping moves a city to the back of the list', () => {
+  const s = new Session(ga, ga.sets[0], { practice: true }), far = { x: 0, y: 0 }; s.begin(far);
+  assert.deepEqual(run(s, 600, far), []); const first = s.target; assert.ok(s.skip(far)); assert.notEqual(s.target, first); assert.equal(s.items.at(-1), first); assert.equal(s.items.length, 10);
+  for (let n = 0; n < 10; n++) { assert.equal(s.update(1 / 60, { ...s.target }), 'found'); run(s, RULES.verdict + 0.05, far); }
+  assert.ok(s.done); assert.equal(s.found, 10); assert.equal(s.score, 0);
+  const timed = new Session(ga, ga.sets[0]); timed.begin(far); assert.equal(timed.skip(far), false);
+});
+test('starts are random, on open dry ground inside the region, and away from the first city', () => {
+  const avoid = [{ ...ga.targets.atlanta, gap: 150 }], seen = new Set();
+  for (let n = 0; n < 200; n++) { const p = randomStart(ga, avoid), g = patch(ga, p.x, p.y); seen.add(`${p.x},${p.y}`); assert.equal(g.wet, 0); assert.equal(g.inside, 1); assert.ok(g.open >= 0.6); assert.equal(borderCheck(ga.outline, p.x, p.y).outside, 0); assert.ok(Math.hypot(p.x - avoid[0].x, p.y - avoid[0].y) >= 150); }
+  assert.ok(seen.size > 190);
+});
+test('landing always reaches dry land in the state, from any city or far out at sea', () => {
+  const pts = [...Object.values(ga.targets), { x: 1560, y: 1330 }, { x: 1500, y: 1500 }, { x: 710, y: 330 }];
+  for (const p of pts) { const g = findGround(ga, p.x, p.y), q = patch(ga, g.x, g.y); assert.equal(q.wet, 0, JSON.stringify(p)); assert.ok(q.inside > 0.9, JSON.stringify(p)); }
+});
+test('effects follow the automatic level unless the player chose', () => {
+  const q = new Quality(); q.level = LEVELS.length - 1; assert.equal(q.fx.clouds, false); q.prefs.clouds = 'on'; assert.equal(q.fx.clouds, true); assert.equal(q.fx.traffic, false);
+  q.level = 0; q.prefs.glints = 'off'; assert.equal(q.fx.glints, false); assert.equal(q.fx.traffic, true);
+});
+test('every character used in on-screen text exists in the fonts', () => {
+  const src = readFileSync('src/main.js', 'utf8');
+  for (const [, font, str] of src.matchAll(/screen\.text\('(big|small)', (?:'([^']*)')/g)) for (const c of str) assert.ok(c === ' ' || FONT[font].glyphs[c], `${font}: "${c}" in ${str}`);
+  for (const c of '<>:/+!%,.-?') assert.ok(FONT.small.glyphs[c], c);
+});

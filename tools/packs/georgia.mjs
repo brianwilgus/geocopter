@@ -1,0 +1,75 @@
+// Everything specific to the Georgia map. Copy this file to start another region.
+export default {
+  id: 'georgia',
+  name: 'GEORGIA',
+  regionNoun: 'STATE', // "YOU ARE LEAVING THE STATE"
+  fips: '13',          // Census state code, also selects the play-area outline
+  metersPerPixel: 300,
+  margin: { x: 130, y: 110 },
+  projection: { lat1: 31, lat2: 34.5, lat0: 32.7, lon0: -83.35 },
+  bounds: { west: -87, south: 29.8, east: -80, north: 35.6 },
+  start: [-83.45, 32.95],
+
+  // size 1-5 controls the skyline drawn at the town centre and how close you must fly.
+  towns: {
+    atlanta: ['ATLANTA', -84.3900, 33.7550, 5],
+    savannah: ['SAVANNAH', -81.0930, 32.0780, 4],
+    augusta: ['AUGUSTA', -81.9660, 33.4735, 4],
+    columbus: ['COLUMBUS', -84.9900, 32.4650, 4],
+    macon: ['MACON', -83.6290, 32.8370, 4],
+    athens: ['ATHENS', -83.3760, 33.9590, 3],
+    albany: ['ALBANY', -84.1530, 31.5780, 3],
+    valdosta: ['VALDOSTA', -83.2790, 30.8320, 3],
+    rome: ['ROME', -85.1690, 34.2560, 2],
+    brunswick: ['BRUNSWICK', -81.4930, 31.1490, 2],
+    gainesville: ['GAINESVILLE', -83.8240, 34.2980, 2],
+    warnerrobins: ['WARNER ROBINS', -83.6240, 32.6130, 3],
+    statesboro: ['STATESBORO', -81.7830, 32.4490, 2],
+    dalton: ['DALTON', -84.9700, 34.7700, 2],
+    lagrange: ['LAGRANGE', -85.0320, 33.0390, 2],
+    waycross: ['WAYCROSS', -82.3550, 31.2130, 1],
+    dublin: ['DUBLIN', -82.9040, 32.5400, 1],
+    tifton: ['TIFTON', -83.5090, 31.4500, 1],
+    milledgeville: ['MILLEDGEVILLE', -83.2320, 33.0800, 1],
+    thomasville: ['THOMASVILLE', -83.9790, 30.8370, 1],
+    vidalia: ['VIDALIA', -82.4130, 32.2170, 1],
+    toccoa: ['TOCCOA', -83.3320, 34.5770, 1],
+    bainbridge: ['BAINBRIDGE', -84.5750, 30.9040, 1],
+    americus: ['AMERICUS', -84.2330, 32.0720, 1],
+  },
+
+  // Skylines that are part of the scenery but never a destination.
+  scenery: [
+    [-84.3850, 33.7840, 4], [-84.3700, 33.8460, 4], [-84.3560, 33.9200, 3],
+    [-84.5490, 33.9530, 2], [-84.2960, 33.7750, 2],
+  ],
+  landmarks: [
+    { kind: 'airport', at: [-84.4280, 33.6370] },
+    { kind: 'dome', at: [-84.1455, 33.8060] },
+  ],
+
+  // Named water to label. Rivers match the start of the USGS name.
+  rivers: ['Chattahoochee River', 'Flint River', 'Ocmulgee River', 'Oconee River', 'Altamaha River',
+    'Savannah River', 'Ogeechee River', 'Satilla River', 'Suwannee River', 'Alapaha River', 'Coosa River',
+    'Etowah River', 'Saint Marys River', 'Broad River', 'Withlacoochee River', 'Canoochee River',
+    'Ohoopee River', 'Oostanaula River', 'Tallapoosa River', 'Little River', 'Ochlockonee River'],
+  waterLabels: [
+    ['LAKE LANIER', -83.985, 34.235], ['LAKE HARTWELL', -82.900, 34.470], ['CLARKS HILL LAKE', -82.330, 33.700],
+    ['LAKE OCONEE', -83.220, 33.440], ['LAKE SINCLAIR', -83.260, 33.190], ['WEST POINT LAKE', -85.130, 33.000],
+    ['WALTER F GEORGE LAKE', -85.080, 31.830], ['LAKE SEMINOLE', -84.830, 30.760], ['LAKE ALLATOONA', -84.650, 34.150],
+    ['LAKE BLACKSHEAR', -83.930, 31.900], ['OKEFENOKEE SWAMP', -82.300, 30.750],
+    ['ATLANTIC OCEAN', -80.900, 31.550], ['ATLANTIC OCEAN', -81.050, 30.950],
+  ],
+
+  // Center-pivot irrigation is a signature of southwest Georgia farmland.
+  pivotFields: (lon, lat) => lat < 32.1 && lon < -83.4,
+
+  sets: [
+    { id: 'easy', name: 'EASY', blurb: '10 MAJOR CITIES', time: { base: 9, factor: 3.0 },
+      cities: ['atlanta', 'savannah', 'augusta', 'columbus', 'macon', 'athens', 'albany', 'valdosta', 'rome', 'brunswick'] },
+    { id: 'medium', name: 'MEDIUM', blurb: '16 CITIES', time: { base: 8, factor: 2.4 }, extends: 'easy',
+      cities: ['gainesville', 'warnerrobins', 'statesboro', 'dalton', 'lagrange', 'waycross'] },
+    { id: 'hard', name: 'HARD', blurb: '24 CITIES AND TOWNS', time: { base: 7, factor: 2.0 }, extends: 'medium',
+      cities: ['dublin', 'tifton', 'milledgeville', 'thomasville', 'vidalia', 'toccoa', 'bainbridge', 'americus'] },
+  ],
+};
