@@ -17,11 +17,12 @@ export function shuffled(list, rng = Math.random) {
 export class Session {
   /** pack: a loaded map pack. set: one of pack.sets. practice: no clock, no score, places can be skipped. */
   constructor(pack, set, { practice = false, rng = Math.random } = {}) {
-    this.set = set; this.practice = practice;
+    this.set = set; this.practice = practice; this.kind = practice ? 'practice' : 'cities';
     this.items = shuffled(set.targets, rng).map((id) => ({ id, ...pack.targets[id], status: 'open' }));
     this.index = -1; this.score = 0; this.phase = 'brief'; this.clock = 0; this.limit = 1; this.left = 1;
   }
   get target() { return this.items[this.index]; }
+  get goal() { return this.target; }
   get found() { return this.items.filter((i) => i.status === 'found').length; }
   get done() { return this.phase === 'done'; }
 

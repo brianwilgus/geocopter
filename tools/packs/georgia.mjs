@@ -45,7 +45,27 @@ export default {
   ],
   landmarks: [
     { kind: 'airport', at: [-84.4280, 33.6370] },
-    { kind: 'dome', at: [-84.1455, 33.8060] },
+    { id: 'stonemountain', name: 'STONE MOUNTAIN', kind: 'stonemountain', at: [-84.1455, 33.8060] },
+    { id: 'brasstown', name: 'BRASSTOWN BALD', kind: 'brasstown', at: [-83.8107, 34.8744] },
+    { id: 'blood', name: 'BLOOD MOUNTAIN', kind: 'peak', at: [-83.9370, 34.7400] },
+    { id: 'rabunbald', name: 'RABUN BALD', kind: 'peak', at: [-83.3000, 34.9658] },
+    { id: 'tybee', name: 'TYBEE ISLAND', kind: 'lighthouse', at: [-80.8456, 32.0222] },
+    { id: 'jekyll', name: 'JEKYLL ISLAND', kind: 'jekyll', at: [-81.4215, 31.0600] },
+    { id: 'cumberland', name: 'CUMBERLAND ISLAND', kind: 'horse', at: [-81.4400, 30.8500] },
+    { id: 'bigchicken', name: 'BIG CHICKEN', kind: 'bigchicken', at: [-84.5202, 33.9513] },
+    { id: 'sixflags', name: 'SIX FLAGS', kind: 'sixflags', at: [-84.5515, 33.7706] },
+    { id: 'callaway', name: 'CALLAWAY GARDENS', kind: 'butterfly', at: [-84.8620, 32.8400] },
+    { id: 'littlewhitehouse', name: 'LITTLE WHITE HOUSE', kind: 'whitehouse', at: [-84.6852, 32.8807] },
+    { id: 'tallulah', name: 'TALLULAH GORGE', kind: 'gorge', at: [-83.3910, 34.7390] },
+    { id: 'etowah', name: 'ETOWAH MOUNDS', kind: 'mound', at: [-84.8080, 34.1250] },
+    { id: 'uga', name: 'UNIV. OF GEORGIA', kind: 'arch', at: [-83.3700, 33.9330] },
+    { id: 'okefenokee', name: 'OKEFENOKEE SWAMP', kind: 'gator', at: [-82.3200, 30.8650] },
+    { id: 'providence', name: 'PROVIDENCE CANYON', kind: 'canyon', at: [-84.9130, 32.0687] },
+    { id: 'amicalola', name: 'AMICALOLA FALLS', kind: 'falls', at: [-84.2440, 34.5670] },
+    { id: 'augustanational', name: 'AUGUSTA NATIONAL', kind: 'golf', at: [-82.0220, 33.5030] },
+    { id: 'helen', name: 'HELEN', kind: 'alpine', at: [-83.7276, 34.7015] },
+    { id: 'plains', name: 'PLAINS', kind: 'peanut', at: [-84.3927, 32.0341] },
+    { id: 'rockcity', name: 'ROCK CITY', kind: 'barn', at: [-85.3500, 34.9739] },
   ],
 
   // Named water to label. Rivers match the start of the USGS name.
@@ -65,11 +85,11 @@ export default {
   pivotFields: (lon, lat) => lat < 32.1 && lon < -83.4,
 
   sets: [
-    { id: 'easy', name: 'EASY', blurb: '10 MAJOR CITIES', time: { base: 9, factor: 3.0 },
+    { id: 'easy', name: 'EASY', blurb: '10 MAJOR CITIES', time: { base: 9, factor: 3.0 }, passenger: { spare: 7, extra: 1.6, fade: 0.93 },
       cities: ['atlanta', 'savannah', 'augusta', 'columbus', 'macon', 'athens', 'albany', 'valdosta', 'rome', 'brunswick'] },
-    { id: 'medium', name: 'MEDIUM', blurb: '16 CITIES', time: { base: 8, factor: 2.4 }, extends: 'easy',
+    { id: 'medium', name: 'MEDIUM', blurb: '16 CITIES', time: { base: 8, factor: 2.4 }, passenger: { spare: 6, extra: 1.2, fade: 0.91 }, extends: 'easy',
       cities: ['gainesville', 'warnerrobins', 'statesboro', 'dalton', 'lagrange', 'waycross'] },
-    { id: 'hard', name: 'HARD', blurb: '24 CITIES AND TOWNS', time: { base: 7, factor: 2.0 }, extends: 'medium',
+    { id: 'hard', name: 'HARD', blurb: '24 CITIES AND TOWNS', time: { base: 7, factor: 2.0 }, passenger: { spare: 5, extra: 0.9, fade: 0.89, landmarks: true }, extends: 'medium',
       cities: ['dublin', 'tifton', 'milledgeville', 'thomasville', 'vidalia', 'toccoa', 'bainbridge', 'americus'] },
   ],
 };

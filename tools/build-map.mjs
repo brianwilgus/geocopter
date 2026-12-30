@@ -6,6 +6,8 @@ import { deflateRawSync } from 'node:zlib';
 import { decodePNG, encodePNG } from './lib/png.mjs';
 import { readShapes, albers, fillMask, inRings, blur, simplify } from './lib/geo.mjs';
 import { drawMap } from './lib/draw.mjs';
+import { ICONS } from './lib/icons.mjs';
+import { mapFrame } from '../src/projection.js';
 
 const id = process.argv[2] ?? 'georgia', fresh = process.argv.includes('--fresh');
 const pack = (await import(`./packs/${id}.mjs`)).default;
@@ -22,8 +24,7 @@ for (const r of state) for (const p of r) {
 }
 const ox = x0 / mpp - pack.margin.x, oy = y0 / mpp - pack.margin.y;
 const W = Math.ceil((x1 - x0) / mpp + 2 * pack.margin.x), H = Math.ceil((y1 - y0) / mpp + 2 * pack.margin.y);
-const toPx = (p) => { const [x, y] = proj.fwd(p); return [x / mpp - ox, y / mpp - oy]; };
-const toLL = (x, y) => proj.inv((x + ox) * mpp, (y + oy) * mpp);
+const { toPx, toLL } = mapFrame({ projection: pack.projection, originX: ox, originY: oy, metersPerPixel: mpp });
 log(`map is ${W} x ${H} pixels at ${mpp} m per pixel`);
 
 // ---- Stage 1: resample land cover and elevation (cached) -------------------
@@ -115,7 +116,8 @@ function spaced(pts, gap, avoid = [], clear = 0, clearX = clear) {
   return out;
 }
 const group = (list, key) => { const m = new Map(); for (const l of list) { const k = key(l); if (k) m.set(k, (m.get(k) ?? []).concat(l.pts)); } return m; };
-const townPts = towns.map((t) => [t.x, t.y]), shields = [], water = [];
+const sights = Object.fromEntries(pack.landmarks.filter((l) => l.id).map((l) => { if (!ICONS[l.kind]) throw new Error(`no icon for ${l.kind}`); const [x, y] = toPx(l.at).map(Math.round); return [l.id, { name: l.name, x, y, r: 12, lon: l.at[0], lat: l.at[1] }]; }));
+const townPts = [...towns, ...Object.values(sights)].map((t) => [t.x, t.y]), shields = [], water = [];
 for (const [text, lon, lat] of pack.waterLabels) { const [x, y] = toPx([lon, lat]); water.push({ text, x: Math.round(x), y: Math.round(y) }); }
 const fixed = water.map((w) => [w.x, w.y]);
 const num = (l, re) => l.name.match(re)?.[1];
@@ -130,6 +132,14 @@ for (const name of pack.rivers) {
   for (const [x, y] of at) water.push({ text: name.toUpperCase().replace('SAINT', 'ST').replace(/ RIVER$/, ' R.'), x, y });
 }
 
+// ---- Latitude and longitude lines, sampled every GRID_STEP pixels ----------------
+const GRID_STEP = 64, grid2 = [];
+const solve = (f, want, lo, hi) => { for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (f(m) < want) lo = m; else hi = m; } return Math.round(((lo + hi) / 2) * 10) / 10; };
+const range = (a, b) => Array.from({ length: Math.floor(b * 2) - Math.ceil(a * 2) + 1 }, (_, i) => (Math.ceil(a * 2) + i) / 2);
+const corners = [toLL(0, 0), toLL(W, 0), toLL(0, H), toLL(W, H)];
+for (const v of range(Math.min(...corners.map((c) => c[1])), Math.max(...corners.map((c) => c[1])))) grid2.push({ lat: v, at: Array.from({ length: Math.ceil(W / GRID_STEP) + 1 }, (_, i) => solve((y) => -toLL(i * GRID_STEP, y)[1], -v, -400, H + 400)) });
+for (const v of range(Math.min(...corners.map((c) => c[0])), Math.max(...corners.map((c) => c[0])))) grid2.push({ lon: v, at: Array.from({ length: Math.ceil(H / GRID_STEP) + 1 }, (_, i) => solve((x) => toLL(x, i * GRID_STEP)[0], v, -400, W + 400)) });
+
 // ---- Check towns against the Census place outlines ------------------------------
 const places = readShapes(join(raw, `cb_2023_${pack.fips}_place_500k`));
 for (const [key, [name, lon, lat]] of Object.entries(pack.towns)) {
@@ -143,13 +153,14 @@ const outline = region.map((r) => simplify(r, 0.8).map((p) => p.map(r1))).filter
 const lanes = roads.filter((r) => r.kind === 'I').map((r) => simplify(r.pts, 0.6).map((p) => p.map(r1)))
   .filter((p) => { let L = 0; for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return L > 40 && p.some(([x, y]) => x > 0 && y > 0 && x < W && y < H); });
 const sets = [];
-for (const s of pack.sets) sets.push({ id: s.id, name: s.name, blurb: s.blurb, time: s.time, targets: [...(sets.find((q) => q.id === s.extends)?.targets ?? []), ...s.cities] });
+for (const s of pack.sets) sets.push({ id: s.id, name: s.name, blurb: s.blurb, time: s.time, passenger: s.passenger, targets: [...(sets.find((q) => q.id === s.extends)?.targets ?? []), ...s.cities] });
 const [sx, sy] = toPx(pack.start).map(Math.round);
 const out = 'packs';
 writeFileSync(join(out, `${id}.json`), JSON.stringify({
   id, name: pack.name, regionNoun: pack.regionNoun, width: W, height: H, start: { x: sx, y: sy }, metersPerPixel: mpp,
+  projection: pack.projection, originX: ox, originY: oy, landmarks: sights, grid: { step: GRID_STEP, lines: grid2 },
   palette: art.palette, cycles: art.cycles, terrain: art.terrain, overview: art.overviewInfo,
-  targets: Object.fromEntries(towns.map((t) => [t.id, { name: t.name, x: t.x, y: t.y, r: 9 + t.size * 1.6 }])),
+  targets: Object.fromEntries(towns.map((t) => [t.id, { name: t.name, x: t.x, y: t.y, r: 9 + t.size * 1.6, lon: pack.towns[t.id][1], lat: pack.towns[t.id][2] }])),
   sets, shields, water, outline, lanes,
 }));
 writeFileSync(join(out, `${id}.bin`), deflateRawSync(Buffer.concat([art.map, art.overview]), { level: 9 }));

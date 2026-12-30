@@ -1,6 +1,8 @@
 // The pixel artist: turns geographic grids and lines into an indexed 16-bit style map.
 // Colours live in named ramps (dark to light). Bit 7 of a pixel marks "outside the region".
 
+import { ICONS, ICON_INK } from './icons.mjs';
+
 const RAMPS = {
   pine: ['0e2e2e', '163f34', '205338', '2c6b3e', '3f8646', '5ca350', '86c064'],
   decid: ['17301f', '213f24', '2f542a', '436d31', '5c883a', '7ca548', 'a3c25e'],
@@ -25,6 +27,7 @@ const RAMPS = {
   us: ['5a4a40', 'd9c79a'],
   sr: ['9a8f74'],
   border: ['3a1f3c', 'fff2c8'],
+  icon: ['dc2c2c', 'f08a28', 'f8d438', '48b0e8', '181824', 'ffffff'],
 };
 const CYCLES = {
   river: ['3478b4', '3478b4', '4e95c6', '7cb8d8', '4e95c6', '3478b4', '3478b4', '3478b4'],
@@ -208,8 +211,6 @@ export function drawMap({ W, H, frac, elev, mask, roads, rivers, blur, towns, sk
       for (const j of [-4, -2, 3, 5]) for (let i = -10; i <= 10; i++) put(x + i, y + j, i % 4 === 0 ? R.urban + 6 : R.urban + 1);
       box(x - 6, y, 13, 2, R.urban + 6, R.urban + 4);
       for (let i = -5; i < 7; i += 3) put(x + i, y + 2, R.glass + 2);
-    } else if (k === 'dome') {
-      ['..566..', '.56655.', '5665544', '4554433', '.33322.'].forEach((r, j) => [...r].forEach((c, i) => c !== '.' && put(x + i - 3, y + j - 2, R.urban + +c)));
     }
   }
 
@@ -246,7 +247,14 @@ export function drawMap({ W, H, frac, elev, mask, roads, rivers, blur, towns, sk
     let out = 0; for (const j of [i - 1, i + 1, i - W, i + W]) if (!mask[j] && !(isWater[j] && sea[j])) out = 1;
     if (out) map[i] = R.border + ((x + y) % 6 < 4 ? 1 : 0);
   }
-  for (let i = 0; i < N; i++) if (!mask[i] && !sea[i]) map[i] |= 128;
+  // Landmark icons go over everything else and stay bright even where they overhang the border
+  const icon = new Uint8Array(N);
+  for (const { kind: k, p: [x, y] } of landmarks) {
+    const rows = ICONS[k]?.trim().split('\n'); if (!rows) continue;
+    const w = Math.max(...rows.map((r) => r.length)), X = x - (w >> 1), Y = y - (rows.length >> 1);
+    rows.forEach((r, j) => [...r].forEach((c, i) => { if (c === '.') return; const [ramp, n] = ICON_INK[c]; put(X + i, Y + j, R[ramp] + n); icon[(Y + j) * W + X + i] = 1; }));
+  }
+  for (let i = 0; i < N; i++) if (!mask[i] && !sea[i] && !icon[i]) map[i] |= 128;
 
   // ---- Overview: the whole region on one 320x200 screen
   const oh = 196, k = H / oh, ow = Math.floor(W / k), ov = new Uint8Array(ow * oh);
