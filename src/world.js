@@ -1,6 +1,7 @@
 // Loads a map pack and draws the scrolling map plus everything that lives on it.
 import { SW, SH, rgb, hex, mix } from './screen.js';
-import { ART, HEADINGS, HS, OUTLINE, SIZES } from './sprites.js';
+import { latText, lonText } from './projection.js';
+import { ART, HEADINGS, HS, OUTLINE, SIZES, PERSON, PEOPLE } from './sprites.js';
 
 export const VIEW_H = 174; // rows above the status bar
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -78,6 +79,39 @@ export class World {
     const seen = (o, m) => o.x > cam.x - m && o.x < cam.x + SW + m && o.y > cam.y - 10 && o.y < cam.y + VIEW_H + 10;
     for (const w of this.pack.water) if (seen(w, 45)) s.text('small', w.text, w.x - cam.x, w.y - cam.y - 2, LABEL, { align: 'center', outline: DEEP });
     for (const h of this.pack.shields) if (seen(h, 10)) shield(s, h.kind, h.n, h.x - cam.x, h.y - cam.y);
+  }
+  /** Dashed latitude and longitude lines, labelled where they meet the left and top edges. */
+  grid(s, cam) {
+    const { step, lines } = this.pack.grid, size = { lat: SW, lon: VIEW_H };
+    for (const l of lines) {
+      const across = l.lat !== undefined, v = l.lat ?? l.lon, whole = Number.isInteger(v), off = across ? cam.x : cam.y, base = across ? cam.y : cam.x, end = size[across ? 'lat' : 'lon'], other = size[across ? 'lon' : 'lat'];
+      if (l.at.every((p) => p < base - 20 || p > base + other + 20)) continue;
+      for (let i = 0; i < end; i++) {
+        const p = (off + i) / step, k = Math.floor(p), q = Math.floor(l.at[k] + (l.at[k + 1] - l.at[k]) * (p - k)) - base;
+        if (q < 0 || q >= other || ((off + i) & 7) >= (whole ? 5 : 3)) continue;
+        if (across) s.blend(i, q, WHITE, whole ? 0.62 : 0.46); else s.blend(q, i, WHITE, whole ? 0.62 : 0.46);
+      }
+      const at = l.at[Math.floor((off + 8) / step)] - base; if (at < 9 || at > other - (across ? 40 : 12)) continue;
+      if (across) s.text('small', latText(v), 3, Math.round(at) - 6, WHITE, { outline: INK }); else s.text('small', lonText(v), Math.round(at) + 3, 3, WHITE, { outline: INK });
+    }
+  }
+  /** Landmark names appear as you fly over them, or all at once when exploring. */
+  sights(s, cam, h, all) {
+    for (const l of Object.values(this.pack.landmarks)) if (all || Math.hypot(l.x - h.x, l.y - h.y) < 34) this.name(s, cam, { ...l, y: l.y + 7 }, hex('#ffe07a'));
+  }
+  /** rider: { x, y, who, pose: 'wave' | 'walk' } */
+  person(s, cam, rider, ms) {
+    const art = PERSON[rider.pose][Math.floor(ms / (rider.pose === 'wave' ? 260 : 130)) % 2], ink = PEOPLE[rider.who % PEOPLE.length], X = Math.round(rider.x) - cam.x - 3, Y = Math.round(rider.y) - cam.y - 6;
+    const each = (f) => art.forEach((row, j) => [...row].forEach((c, i) => { if (c !== '.') f(X + i, Y + j, ink[c]); }));
+    const dot = (x, y, c) => { if (y < VIEW_H) s.dot(x, y, c); };
+    each((x, y) => { for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) dot(x + i, y + j, OUTLINE); }); each(dot);
+    if (rider.pose === 'wave' && rider.waiting) { const b = Math.round(Math.sin(ms / 170) * 2) - 9; for (let j = 0; j < 4; j++) for (let i = -3 + j; i <= 3 - j; i++) dot(X + 3 + i, Y + b + j, hex('#ffd84a')); }
+  }
+  bubble(s, cam, at, small, big) {
+    const w = Math.max(s.width('small', small), big ? s.width('big', big) : 0) + 10, h = big ? 22 : 12, x = Math.max(3, Math.min(SW - w - 3, Math.round(at.x) - cam.x - (w >> 1))), y = Math.max(38, Math.round(at.y) - cam.y - h - 22);
+    s.rect(x + 1, y, w - 2, h, OUTLINE); s.rect(x, y + 1, w, h - 2, OUTLINE); s.rect(x + 1, y + 1, w - 2, h - 2, WHITE);
+    const tx = Math.round(at.x) - cam.x; for (let j = 0; j < 5; j++) { s.rect(tx - 4 + j, y + h - 1 + j, 9 - j * 2, 1, OUTLINE); if (j < 4) s.rect(tx - 3 + j, y + h - 1 + j, 7 - j * 2, 1, WHITE); }
+    s.text('small', small, x + (w >> 1), y + 3, INK, { align: 'center' }); if (big) s.text('big', big, x + (w >> 1), y + 11, hex('#c8322c'), { align: 'center' });
   }
   /** Pulsing light over the destination, blended in dithered steps like 16-bit colour maths. */
   glow(s, cam, t, amount, ms) {

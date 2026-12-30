@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 import { Session, RULES, borderCheck } from '../src/session.js';
+import { PassengerSession, FARES, tripTime } from '../src/passenger.js';
+import { steer } from '../src/flight.js';
+import { mapFrame } from '../src/projection.js';
 import { Quality, LEVELS } from '../src/quality.js';
 import { FONT } from '../src/font.js';
 import { findGround, randomStart, patch } from '../src/ground.js';
@@ -83,4 +86,51 @@ test('every character used in on-screen text exists in the fonts', () => {
   const src = readFileSync('src/main.js', 'utf8');
   for (const [, font, str] of src.matchAll(/screen\.text\('(big|small)', (?:'([^']*)')/g)) for (const c of str) assert.ok(c === ' ' || FONT[font].glyphs[c], `${font}: "${c}" in ${str}`);
   for (const c of '<>:/+!%,.-?') assert.ok(FONT.small.glyphs[c], c);
+});
+
+/** Seconds for a real flight from rest, steering only in the 8 arrow-key directions. */
+function flightTime(from, to, r) {
+  const h = { ...from, vx: 0, vy: 0, angle: 0 }; let t = 0;
+  while (Math.hypot(to.x - h.x, to.y - h.y) > r && t < 60) {
+    const dx = to.x - h.x, dy = to.y - h.y, a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+    steer(h, { x: Math.cos(a), y: Math.sin(a) }, 1 / 60); t += 1 / 60;
+  }
+  return t;
+}
+test('passenger trips always leave a couple of seconds spare, however long you last', () => {
+  let tightest = Infinity;
+  for (const set of ga.sets) {
+    const pool = new PassengerSession(ga, set).pool;
+    for (const a of pool) for (const b of pool) { const d = Math.hypot(a.x - b.x, a.y - b.y); if (d >= FARES.minTrip) tightest = Math.min(tightest, tripTime(d, 100000, set.passenger) - flightTime(a, b, FARES.catch)); }
+  }
+  assert.ok(tightest >= 2, `only ${tightest.toFixed(2)} s spare`);
+});
+test('passenger trips get steadily tighter, and harder sets are tighter', () => {
+  for (const { passenger } of ga.sets) for (let n = 0; n < 60; n++) assert.ok(tripTime(600, n + 1, passenger) < tripTime(600, n, passenger));
+  for (let n = 0; n < 30; n++) assert.ok(tripTime(600, n, ga.sets[2].passenger) < tripTime(600, n, ga.sets[0].passenger));
+});
+test('a passenger round alternates pickup and drop-off, keeps scoring, and ends on the first miss', () => {
+  const s = new PassengerSession(ga, ga.sets[2]), pos = { ...ga.start }; s.begin(pos); let last = 0;
+  for (let n = 0; n < 40; n++) {
+    assert.equal(s.target.job, n % 2 ? 'dropoff' : 'pickup'); assert.equal(s.items.length, n + 1);
+    if (n) assert.ok(Math.hypot(s.target.x - pos.x, s.target.y - pos.y) >= FARES.minTrip);
+    Object.assign(pos, { x: s.goal.x, y: s.goal.y }); assert.equal(s.update(1 / 60, pos), 'arrived'); assert.ok(s.score > last); last = s.score;
+    Object.assign(pos, { x: s.target.x, y: s.target.y }); s.depart(pos);
+  }
+  assert.equal(s.delivered, 20); const recent = s.items.slice(-FARES.memory).map((i) => i.id); assert.equal(new Set(recent).size, recent.length);
+  assert.deepEqual(run(s, 120, { x: 0, y: 0 }), ['missed', 'done']); assert.equal(s.delivered, 20);
+});
+test('landmarks are passenger stops only on hard, and waiting passengers can be reached', () => {
+  const pools = ga.sets.map((s) => new PassengerSession(ga, s).pool.map((p) => p.id));
+  assert.ok(!pools[0].includes('tybee') && !pools[1].includes('tybee') && pools[2].includes('tybee'));
+  const s = new PassengerSession(ga, ga.sets[2]);
+  for (const p of s.pool) { const g = findGround(ga, p.x, p.y, 22); assert.ok(Math.hypot(g.x - p.x, g.y - p.y) <= 23, p.name); assert.ok(borderCheck(ga.outline, g.x, g.y).outside < RULES.edgeLimit - FARES.catch, p.name); }
+});
+test('landmarks and coordinates line up with the map', () => {
+  const f = mapFrame(ga);
+  for (const t of [...Object.values(ga.targets), ...Object.values(ga.landmarks)]) {
+    const [x, y] = f.toPx([t.lon, t.lat]); assert.ok(Math.hypot(x - t.x, y - t.y) < 1, t.name); const [lon, lat] = f.toLL(t.x, t.y); assert.ok(Math.abs(lon - t.lon) < 0.01 && Math.abs(lat - t.lat) < 0.01, t.name);
+    assert.ok(borderCheck(ga.outline, t.x, t.y).outside < RULES.edgeGrace, t.name); for (const c of t.name) assert.ok(c === ' ' || (FONT.big.glyphs[c] && FONT.small.glyphs[c]), t.name);
+  }
+  for (const l of ga.grid.lines) l.at.forEach((v, i) => { const p = i * ga.grid.step, [lon, lat] = l.lat ? f.toLL(p, v) : f.toLL(v, p); if (v > -390 && v < 2100) assert.ok(Math.abs((l.lat ?? l.lon) - (l.lat ? lat : lon)) < 0.002); });
 });
