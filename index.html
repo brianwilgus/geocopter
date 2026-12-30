@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Geo Copter</title>
+<meta name="claude:search" content="A 16-bit style arcade geography game. The player flies a little helicopter over a detailed pixel-art map of Georgia, USA, and finds each named city before the timer runs out. Includes three difficulty levels, a flight log scorecard and a labelled results map.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+html,body{margin:0;height:100%;background:#05060c;overflow:hidden}
+body{display:grid;place-items:center}
+canvas{display:block;image-rendering:pixelated;touch-action:none;outline:none}
+#error{position:fixed;inset:auto 0 20px;text-align:center;color:#ffb0a0;font:16px/1.5 system-ui,sans-serif;padding:0 20px}
+</style>
+</head>
+<body>
+<canvas id="game" width="320" height="200" tabindex="0" aria-label="Geo Copter game screen">Your browser does not support canvas.</canvas>
+<div id="error" role="alert"></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

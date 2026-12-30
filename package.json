@@ -1,0 +1,12 @@
+{
+  "name": "map-game",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "fetch": "node tools/fetch-data.mjs georgia",
+    "map": "node tools/build-map.mjs georgia",
+    "build": "node tools/bundle.mjs",
+    "test": "node --test tests/"
+  }
+}
