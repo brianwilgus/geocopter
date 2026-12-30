@@ -2,7 +2,9 @@
 
 A 16-bit style geography game. Fly a helicopter over a pixel-art map and find each place before the timer runs out.
 
-- **Play:** open `dist/geo-copter.html` in a browser, or run `npm start` and go to http://localhost:8123
+**[Play it now](https://brianwilgus.github.io/geocopter/)** in your browser.
+
+- **Play offline:** open `dist/geo-copter.html`, or run `npm start` and go to http://localhost:8123
 - **Controls:** arrows or WASD to fly (or hold the mouse / a finger where you want to go), Tab for the flight log, P to pause, M for sound, F for the frame rate
 - **Free fly:** practice any city set with no timer. An arrow, distance and compass direction lead to the next city; Enter skips to another one
 - **Settings:** (title screen or pause menu) clouds, road traffic and water shimmer can each be Auto, On or Off. Auto hides them only if the game drops below 60 frames per second
@@ -17,6 +19,8 @@ A 16-bit style geography game. Fly a helicopter over a pixel-art map and find ea
 | `tools/packs/*.mjs` | One definition file per map: area, places, difficulty sets, labels |
 | `tools/build-map.mjs`, `tools/lib/draw.mjs` | Turn real geographic data into the pixel-art map |
 | `data/` | Downloaded source data (not needed to play) |
+
+The live site is served by GitHub Pages straight from `main`, so anything merged there goes live within a minute or two.
 
 After changing anything in `src/` or `packs/`, run `npm run build` to refresh the single-file version. Run `npm test` to check the rules and map data.
 
