@@ -49,6 +49,15 @@ export class Screen {
     for (let j = Math.max(0, y); j < Math.min(SH, y + h); j++) if (x1 > x0) this.px.fill(c, j * SW + x0, j * SW + x1);
   }
   shadeRect(x, y, w, h, c, t) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.blend(x + i, y + j, c, t); }
+  /** Turns part of the picture into the view through night vision goggles: green, grainy, with scan lines and dark corners. */
+  goggles(x, y, w, h, ms) {
+    this.green ??= Uint32Array.from({ length: 256 }, (_, i) => { const v = Math.min(255, 10 + i * 1.12), hot = Math.max(0, i - 190) * 1.6; return rgb(Math.min(255, Math.round(v * 0.28 + hot)), Math.round(v), Math.min(255, Math.round(v * 0.38 + hot))); });
+    const { px, green } = this, [r, g, b] = S, t = Math.floor(ms / 60) * 7919, cx = w / 2, cy = h / 2;
+    for (let j = 0; j < h; j++) {
+      const v = ((j - cy) / cy) ** 2, line = j & 1 ? 0.86 : 1; let i = (y + j) * SW + x, n = Math.imul(j * 3571 + t, 1540483477);
+      for (let q = 0; q < w; q++, i++) { const u = (q - cx) / cx, d = u * u + v, c = px[i]; n = Math.imul(n, 1103515245) + 12345; const l = ((((c >>> r) & 255) * 77 + ((c >>> g) & 255) * 150 + ((c >>> b) & 255) * 29) >> 8) + ((n >>> 27) - 15) * 0.6; px[i] = green[Math.max(0, Math.min(255, (l * line * (d > 0.9 ? Math.max(0.3, 1.45 - d * 0.5) : 1)) | 0))]; }
+    }
+  }
   /** Bevelled 16-bit panel. */
   panel(x, y, w, h, face, light, dark) {
     this.rect(x, y, w, h, face); this.rect(x, y, w, 1, light); this.rect(x, y, 1, h, light);

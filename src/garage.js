@@ -67,10 +67,10 @@ export function createGarage({ screen, input, C, chrome, hangar, sfx }) {
     if (L.keys && !TOUCH) { small('LEFT, RIGHT: BROWSE   UP, DOWN: PAINT', L.keys[0], L.keys[1], C.dim); small('ENTER: FLY   ESC: BACK', L.back[0] + L.back[2], L.keys[1], C.dim, 'right'); } else button(L.back, 'BACK', false);
   }
   /** A window announcing something new. */
-  function reward({ machine: m, paint: i }, ms, more) {
+  function reward({ machine: m, paint: i, goggles }, ms, more) {
     const mid = (SAFE.l + SW - SAFE.r) >> 1, y = Math.max(SAFE.t + 4, (SH - 150) >> 1), x = mid - 106; screen.shadeRect(0, 0, SW, SH, C.shadow, 0.6); screen.panel(x, y, 212, 150, C.panel, C.gold, C.panelLo);
-    screen.text('big', i ? 'NEW PAINT!' : m.secret ? 'WHAT IS THAT?!' : 'NEW HELICOPTER!', mid, y + 7, chrome, { align: 'center', outline: OUTLINE }); bay([x + 8, y + 20, 196, 86], m, i, 'own', ms);
-    screen.text('big', m.name, mid, y + 111, C.gold, { align: 'center', shadow: C.shadow }); small(i ? `${m.paints[i].name} PAINT IS IN THE GARAGE` : m.secret ? 'IT IS YOURS NOW. LOOK IN THE GARAGE.' : 'IT IS WAITING IN THE GARAGE', mid, y + 123, C.white, 'center');
+    screen.text('big', goggles ? 'NIGHT VISION!' : i ? 'NEW PAINT!' : m.secret ? 'WHAT IS THAT?!' : 'NEW HELICOPTER!', mid, y + 7, chrome, { align: 'center', outline: OUTLINE }); bay([x + 8, y + 20, 196, 86], m, i, 'own', ms); if (goggles) screen.goggles(x + 8, y + 20, 196, 86, ms);
+    screen.text('big', goggles ? 'YOU OWN THE NIGHT' : m.name, mid, y + 111, C.gold, { align: 'center', shadow: C.shadow }); small(goggles ? 'EVERY CITY IN THE DARK! TRY SETTINGS: SKY' : i ? `${m.paints[i].name} PAINT IS IN THE GARAGE` : m.secret ? 'IT IS YOURS NOW. LOOK IN THE GARAGE.' : 'IT IS WAITING IN THE GARAGE', mid, y + 123, C.white, 'center');
     small(`${TOUCH ? 'TAP' : 'ENTER'}: ${more ? 'NEXT' : 'CONTINUE'}`, mid, y + 137, ms % 900 < 600 ? C.gold : C.dim, 'center');
   }
   return { update, draw, reward, layout, open: () => go(FLEET.indexOf(hangar.choice.machine)), get shown() { return now(); } };

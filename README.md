@@ -54,6 +54,18 @@ There are twelve machines to fly, each with its own size, sound and paint. You s
 
 Faster machines leave more time to look around, and winning flights in a helicopter unlocks more paint for it. Free Fly is the place to try them out.
 
+### Day and night
+
+![City Lights over Atlanta: dark land, glowing streets and highways, and a searchlight showing the map in daylight colors](docs/night.png)
+
+Every flight takes off at ten in the morning, and the sun moves on as you play. In Find Cities the last city is at sunrise. In Passengers each drop-off takes about two hours, so the sun sets around the fifth and rises again around the tenth. Free Fly has a fifteen-minute day. The little picture in the corner shows where the sun or moon is.
+
+After dark, look for the glow. Lights come from the buildings and highways on the map, so big cities shine brightest, and your searchlight shows the land ahead in its daytime colors.
+
+![Sunset over Savannah and the coast](docs/sunset.png)
+
+To stay in one light, choose Day, Sunset, Moonlight or City Lights in Settings. There is one more sky for anyone who finds every city in a single City Lights flight.
+
 ### The pilot's logbook
 
 ![A logbook page about the Big Chicken, with its picture, story and the day it was first seen](docs/logbook.png)
@@ -64,7 +76,7 @@ Scores, helicopters and the logbook are saved in your browser, so each device ke
 
 ### Settings
 
-Open Settings from the title screen or the pause menu. Clouds, road traffic and water shimmer can each be Auto, On or Off. Auto hides them only if the game drops below 60 frames per second. You can also hide the latitude and longitude lines, mute the sound, or show the frame rate.
+Open Settings from the title screen or the pause menu. Choose the sky, or keep the full day. Clouds, road traffic and water shimmer can each be Auto, On or Off. Auto hides them only if the game drops below 60 frames per second. You can also hide the latitude and longitude lines, mute the sound, or show the frame rate.
 
 <!-- guide:start -->
 ## Picture guide to Georgia
@@ -141,6 +153,7 @@ The tools need Node 22 or newer. There are no packages to install.
 | `src/` | The game. `session.js` holds the rules and tuning numbers (speed, how close a place glows or shows its name, border limits); `passenger.js` holds Passenger Mode and its timing; `ground.js` picks start and landing spots |
 | `src/copters.js` | The helicopters: shapes, paint, speed and turning, all drawn by code |
 | `src/hangar.js`, `src/garage.js` | How each helicopter is earned, and the garage screen |
+| `src/sky.js` | The light at each hour, what moves the sun, and the choice of skies |
 | `src/logbook.js`, `src/pages.js` | What the logbook remembers, and its pages |
 | `src/screen.js` | The pixel screen: 320x200 on a computer, or the device's own shape on a phone or tablet |
 | `packs/` | Finished maps the game loads, listed in `packs/index.json` |
