@@ -7,7 +7,7 @@ import places from './packs/georgia-guide.mjs';
 const root = new URL('../', import.meta.url), W = 120, H = 80;
 let seed = 7; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; }; // the same pictures every time
 const g = await boot();
-const { Screen, SW } = await import('../src/screen.js'), { World, loadPack, VIEW_H } = await import('../src/world.js'), { hex } = await import('../src/screen.js');
+const { Screen, SW, VIEW_H } = await import('../src/screen.js'), { World, loadPack } = await import('../src/world.js'), { hex } = await import('../src/screen.js');
 mkdirSync(new URL('docs/places/', root), { recursive: true });
 
 /** Saves part of a game picture, enlarged so each pixel stays a crisp square. */

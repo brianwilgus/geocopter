@@ -1,7 +1,11 @@
-// A 320x200 software framebuffer. Every pixel on screen is written here, one at a time.
+// The software framebuffer. Every pixel on screen is written here, one at a time.
+// It is 320x200 on a computer. Phones and tablets get a screen of their own shape, made of equally chunky pixels.
 import { FONT, textWidth } from './font.js';
 
-export const SW = 320, SH = 200;
+export let SW = 320, SH = 200;          // screen size in game pixels
+export let HUD_H = 26, VIEW_H = 174;    // height of the status bar, and of the map above it
+export let TOUCH = false, TALL = false; // on a touch screen; taller than it is wide
+export const SAFE = { l: 0, r: 0, t: 0, b: 0 }; // edges hidden by a notch or rounded corners
 const little = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
 export const rgb = (r, g, b) => (little ? ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0 : ((r << 24) | (g << 16) | (b << 8) | 255) >>> 0);
 export const hex = (h) => rgb(parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16));
@@ -14,17 +18,24 @@ export const mix = (a, b, t) => {
 
 export class Screen {
   constructor(canvas) {
-    canvas.width = SW; canvas.height = SH;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d', { alpha: false });
-    this.image = this.ctx.createImageData(SW, SH);
-    this.px = new Uint32Array(this.image.data.buffer);
-    addEventListener('resize', () => this.fit()); this.fit();
+    this.fit();
   }
-  /** Scales by a whole number of device pixels so every game pixel is the same square size. */
+  /** Matches the window, which changes when a phone is turned or the browser hides its bars. Cheap to call every frame. */
   fit() {
-    const d = devicePixelRatio || 1, k = Math.min((innerWidth * d) / SW, (innerHeight * d) / SH), n = k >= 1 ? Math.floor(k) : k;
+    const d = devicePixelRatio || 1, w = innerWidth * d, h = innerHeight * d, coarse = globalThis.matchMedia?.('(pointer: coarse)').matches ?? false, key = `${w}|${h}|${d}|${coarse}`;
+    if (key === this.fitted || !(w > 0 && h > 0)) return; this.fitted = key;
+    TOUCH = coarse; TALL = TOUCH && h > w;
+    const least = TALL ? [214, 340] : [320, 200], raw = Math.min(w / least[0], h / least[1]);
+    const n = raw >= (TOUCH ? 2 : 1) ? Math.floor(raw) : raw; // whole device pixels, so every game pixel is the same square size
+    SW = TOUCH ? Math.floor(w / n) : 320; SH = TOUCH ? Math.floor(h / n) : 200;
+    const css = TOUCH && globalThis.getComputedStyle?.(document.documentElement);
+    for (const [k, side] of [['l', '--left'], ['r', '--right'], ['t', '--top'], ['b', '--bottom']]) SAFE[k] = css ? Math.ceil(((parseFloat(css.getPropertyValue(side)) || 0) * d) / n) : 0;
+    HUD_H = (TALL ? 36 : 26) + SAFE.b; VIEW_H = SH - HUD_H;
     this.canvas.style.width = `${(SW * n) / d}px`; this.canvas.style.height = `${(SH * n) / d}px`;
+    if (this.image?.width === SW && this.image.height === SH) return;
+    this.canvas.width = SW; this.canvas.height = SH; this.image = this.ctx.createImageData(SW, SH); this.px = new Uint32Array(this.image.data.buffer);
   }
   present() { this.ctx.putImageData(this.image, 0, 0); }
   fill(c) { this.px.fill(c); }

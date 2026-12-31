@@ -12,9 +12,9 @@ export class Input {
     addEventListener('keyup', (e) => this.held.delete(KEYS[e.code]));
     addEventListener('blur', () => { this.held.clear(); this.pointer = null; });
     const at = (e) => { const b = canvas.getBoundingClientRect(); return { x: ((e.clientX - b.left) / b.width) * SW, y: ((e.clientY - b.top) / b.height) * SH }; };
-    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture?.(e.pointerId); this.pointer = this.click = at(e); this.onUse?.(); });
-    canvas.addEventListener('pointermove', (e) => { if (this.pointer) this.pointer = at(e); });
-    for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, () => { this.pointer = null; });
+    canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture?.(e.pointerId); this.click = at(e); if (!this.pointer) { this.finger = e.pointerId; this.pointer = this.click; this.click.steers = true; } this.onUse?.(); }); // a second finger can tap buttons without upsetting the steering
+    canvas.addEventListener('pointermove', (e) => { if (this.pointer && e.pointerId === this.finger) this.pointer = at(e); });
+    for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, (e) => { if (e.pointerId === this.finger) this.pointer = null; this.onUse?.(); }); // iOS only allows sound once a finger lifts
   }
   /** Desired direction, length 0..1. `from` is where the helicopter is on screen, for steering by pointer. */
   direction(from) {
