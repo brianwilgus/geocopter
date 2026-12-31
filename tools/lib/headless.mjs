@@ -35,12 +35,12 @@ export const touchAt = (x, y) => { finger('down', x, y); step(); finger('up', x,
 export const step = (n = 1) => { for (let i = 0; i < n; i++) globalThis.geocopter.step(1000 / 60); };
 export const tap = (code) => { send('keydown', code); step(); send('keyup', code); };
 const ARROWS = ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'], release = () => ARROWS.forEach((c) => send('keyup', c));
-/** Flies toward the goal with the arrow keys until the condition holds. */
+/** Flies toward the goal with the arrow keys, always the nearest of the eight directions, until the condition holds. */
 export function flyUntil(done, seconds) {
   const g = globalThis.geocopter;
   for (let n = 0; n < seconds * 60; n++) {
     if (done()) { release(); return true; }
-    if (g.stage === 'fly') { const t = g.session.goal, dx = t.x - g.heli.x, dy = t.y - g.heli.y; [dx > 3, dx < -3, dy > 3, dy < -3].forEach((on, i) => send(on ? 'keydown' : 'keyup', ARROWS[i])); } else release();
+    if (g.stage === 'fly') { const t = g.session.goal, dx = t.x - g.heli.x, dy = t.y - g.heli.y, a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4), co = Math.cos(a), si = Math.sin(a), near = Math.hypot(dx, dy) < 3; [co > 0.1, co < -0.1, si > 0.1, si < -0.1].map((on) => on && !near).forEach((on, i) => send(on ? 'keydown' : 'keyup', ARROWS[i])); } else release();
     step();
   }
   release(); return false;

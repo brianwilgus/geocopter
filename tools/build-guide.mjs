@@ -26,6 +26,7 @@ const quit = () => { tap('Escape'); tap('ArrowUp'); tap('Enter'); must(g.state =
 quit(); tap('ArrowDown'); tap('Enter'); must(flyUntil(() => g.stage === 'stop', 120), 'passenger'); step(66); shot('passengers');
 quit(); tap('ArrowDown'); tap('Enter'); must(flyUntil(() => g.stage === 'fly', 10), 'free fly'); must(flyUntil(() => g.session.found >= 1 && g.session.phase === 'fly', 120), 'free fly'); flyUntil(() => false, 1.2); shot('free-fly');
 quit(); tap('ArrowDown'); tap('Enter'); must(g.state === 'garage', 'garage'); step(15); shot('garage'); tap('Escape');
+tap('ArrowDown'); tap('Enter'); must(g.state === 'logbook', 'logbook'); for (const id of ['atlanta', 'macon', 'savannah', 'athens', 'helen', 'okefenokee', 'tybee', 'uga', 'plains']) { g.book.see(id, 'ranger', '2026-12-31'); g.book.read(id); } while (g.pages.shown.id !== 'bigchicken') tap('ArrowRight'); g.book.see('bigchicken', 'bumblebee', '2026-12-31'); step(3); shot('logbook'); tap('Escape');
 
 // One picture per place
 const pack = await loadPack('georgia'), world = new World(pack), screen = new Screen(canvas), clamp = (v, max) => Math.max(0, Math.min(max, v));

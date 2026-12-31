@@ -14,6 +14,7 @@ const id = process.argv[2] ?? 'georgia', fresh = process.argv.includes('--fresh'
 const pack = (await import(`./packs/${id}.mjs`)).default;
 const marks = pack.landmarks.filter((l) => l.id).length, cities = Object.keys(pack.towns).length;
 if (marks !== cities) throw new Error(`${id} has ${cities} cities but ${marks} landmarks. Every map needs the same number of each.`);
+const stories = (await import(`./packs/${id}-guide.mjs`)).default, story = (key) => { if (!stories[key]?.[1]) throw new Error(`no story for ${key} in tools/packs/${id}-guide.mjs`); return { title: stories[key][0], story: stories[key][1] }; };
 const raw = join('data', 'raw', id), work = join('data', 'work', id);
 mkdirSync(work, { recursive: true });
 const t0 = Date.now(), log = (m) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s  ${m}`);
@@ -179,9 +180,9 @@ const [sx, sy] = toPx(pack.start).map(Math.round);
 const out = 'packs';
 writeFileSync(join(out, `${id}.json`), JSON.stringify({
   id, name: pack.name, regionNoun: pack.regionNoun, width: W, height: H, start: { x: sx, y: sy }, metersPerPixel: mpp,
-  projection: pack.projection, originX: ox, originY: oy, landmarks: sights, grid: { step: GRID_STEP, lines: grid2 },
+  projection: pack.projection, originX: ox, originY: oy, landmarks: Object.fromEntries(Object.entries(sights).map(([key, l]) => [key, { ...l, ...story(key) }])), grid: { step: GRID_STEP, lines: grid2 },
   palette: art.palette, cycles: art.cycles, terrain: art.terrain, overview: art.overviewInfo,
-  targets: Object.fromEntries(towns.map((t) => [t.id, { name: t.name, x: t.x, y: t.y, r: 14 + t.size * 1.6, tag: t.tag, lon: pack.towns[t.id][1], lat: pack.towns[t.id][2] }])),
+  targets: Object.fromEntries(towns.map((t) => [t.id, { name: t.name, x: t.x, y: t.y, r: 14 + t.size * 1.6, tag: t.tag, lon: pack.towns[t.id][1], lat: pack.towns[t.id][2], ...story(t.id) }])),
   sets, shields, water, outline, lanes,
 }));
 writeFileSync(join(out, `${id}.bin`), deflateRawSync(Buffer.concat([art.map, art.overview]), { level: 9 }));

@@ -16,6 +16,9 @@ export const mix = (a, b, t) => {
   return o >>> 0;
 };
 
+/** Is a click or tap in this box? pad widens it. */
+export const inside = (p, box, pad = 0) => Boolean(p && box && p.x >= box[0] - pad && p.x < box[0] + box[2] + pad && p.y >= box[1] - pad && p.y < box[1] + box[3] + pad);
+
 export class Screen {
   constructor(canvas) {
     this.canvas = canvas;
@@ -70,5 +73,7 @@ export class Screen {
     pass(0, 0, color);
     return w;
   }
+  /** Splits a sentence into capital-letter lines no wider than width. */
+  wrap(font, str, width) { const out = ['']; for (const w of str.toUpperCase().split(' ')) { const next = out.at(-1) ? `${out.at(-1)} ${w}` : w; if (this.width(font, next) > width) out.push(w); else out[out.length - 1] = next; } return out; }
   width(font, str, k = 1) { return textWidth(FONT[font], str, k); }
 }

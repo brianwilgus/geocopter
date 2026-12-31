@@ -1,8 +1,9 @@
 // Plays the real game on pretend phones, using only a finger.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boot, canvas, finger, flyUntil, hold, step, touchAt } from '../tools/lib/headless.mjs';
+import { boot, canvas, finger, flyUntil, hold, step, tap, touchAt } from '../tools/lib/headless.mjs';
 
+let seed = 7; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; }; // the same flights every time
 const g = await boot(), UPRIGHT = [390, 664, { dpr: 3, touch: true }], SIDEWAYS = [844, 390, { dpr: 3, touch: true, insets: [47, 47, 0, 21] }];
 const turn = (phone) => { hold(...phone); step(); }, size = () => [canvas.width, canvas.height];
 /** Steers by holding a finger in the direction of the goal, the way a player would. */
@@ -24,7 +25,7 @@ test('a computer gets 320x200, and a phone gets a screen of its own shape', () =
   }
 });
 test('upright: change the level, start, steer by finger, use both buttons, turn the phone, and finish', () => {
-  turn(UPRIGHT); const [w, h] = size(), row = (i) => h - 161 + 8 + i * 21 + 3;
+  turn(UPRIGHT); const [w, h] = size(), row = (i) => h - 182 + 8 + i * 21 + 3;
   for (let n = 0; n < 3; n++) touchAt(190, row(0)); assert.equal(g.state, 'title'); // round to easy again
   touchAt(60, row(0)); assert.equal(g.state, 'play'); assert.equal(g.session.kind, 'cities'); assert.equal(g.session.set.id, 'easy');
   assert.ok(chase(() => g.session.found === 2 && g.session.phase === 'fly', 120), 'two cities by finger');
@@ -35,22 +36,32 @@ test('upright: change the level, start, steer by finger, use both buttons, turn 
   for (let n = 0; n < 20 && g.rewards.length; n++) touchAt(400, 100); assert.equal(g.state, 'results');
 });
 test('results: fly over the answers, come back, and return to the title by touch', () => {
-  const at = (i) => { const [w, h] = size(), ox = 29 + ((w - 58 - 426) >> 1), oy = Math.max(0, (h - 13 - 200) >> 1); touchAt(ox + 370, oy + 61 + i * 26 + 10); };
-  at(1); assert.equal(g.state, 'explore'); touchAt(200, canvas.height - 20); assert.equal(g.state, 'results'); at(2); assert.equal(g.state, 'title');
+  const at = (i) => { const [w, h] = size(), ox = 29 + ((w - 58 - 426) >> 1), oy = Math.max(0, (h - 13 - 200) >> 1); touchAt(ox + 370, oy + 52 + i * 26 + 10); };
+  at(2); assert.equal(g.state, 'logbook'); const { back } = g.pages.layout(); touchAt(back[0] + 5, back[1] + 5); assert.equal(g.state, 'results');
+  at(1); assert.equal(g.state, 'explore'); touchAt(200, canvas.height - 20); assert.equal(g.state, 'results'); at(3); assert.equal(g.state, 'title');
 });
 test('passengers and free fly work by touch', () => {
-  turn(UPRIGHT); const [w, h] = size(), row = (i) => h - 161 + 8 + i * 21 + 3, quit = () => { touchAt(12, 12); touchAt(w >> 1, Math.round((h - 36) * 0.62) - 8 + 42 + 3); assert.equal(g.state, 'title'); };
+  turn(UPRIGHT); const [w, h] = size(), row = (i) => h - 182 + 8 + i * 21 + 3, quit = () => { touchAt(12, 12); touchAt(w >> 1, Math.round((h - 36) * 0.62) - 8 + 42 + 3); assert.equal(g.state, 'title'); };
   touchAt(60, row(1)); assert.equal(g.session.kind, 'passenger'); assert.ok(chase(() => g.session.delivered === 1, 120)); quit();
   touchAt(60, row(2)); assert.ok(g.session.practice); assert.ok(flyUntil(() => g.stage === 'fly', 10)); const first = g.session.target.id; touchAt(w - 20, h - 20); assert.notEqual(g.session.target.id, first); quit();
-  touchAt(60, row(4)); step(); touchAt(w >> 1, ((h - 162) >> 1) + 1 + 28 + 6 * 17); touchAt(60, row(0)); assert.equal(g.state, 'play', 'settings opened and closed');
+  touchAt(...g.rowAt('SETTINGS')); step(); touchAt(w >> 1, ((h - 162) >> 1) + 1 + 28 + 6 * 17); touchAt(60, row(0)); assert.equal(g.state, 'play', 'settings opened and closed');
 });
 test('the garage works by touch, both ways up', () => {
   for (const phone of [UPRIGHT, SIDEWAYS]) {
-    turn(phone); while (g.state !== 'title') { touchAt(12, 12); step(); const [w, h] = size(); touchAt(w >> 1, Math.round((h - 36) * (w > h ? 0.47 : 0.62)) - 8 + 42 + 3); }
-    const [w, h] = size(); if (w > h) { const row = 22, top = Math.max(6, (h - 11 - 24 - 28 - 5 * row) >> 1); for (let y = top; y < h && g.state === 'title'; y += 1) if (y === top + 8 + 3 * row) touchAt(70, y); } else touchAt(60, h - 161 + 8 + 3 * 21 + 3);
+    turn(phone); for (let n = 0; n < 4 && g.state !== 'title'; n++) { touchAt(12, 12); step(); const [w, h] = size(); touchAt(w >> 1, Math.round((h - 36) * (w > h ? 0.47 : 0.62)) - 8 + 42 + 3); }
+    const [w, h] = size(); touchAt(...g.rowAt('GARAGE'));
     assert.equal(g.state, 'garage'); const L = g.garage.layout(), mid = ([x, y, a, b]) => touchAt(x + (a >> 1), y + (b >> 1));
     for (const box of [L.bay, L.pick, L.back, L.cell(0), L.cell(11)]) assert.ok(box[0] >= 0 && box[1] >= 0 && box[0] + box[2] <= w && box[1] + box[3] <= h, `${box} is off the ${w}x${h} screen`);
     mid(L.cell(11)); assert.equal(g.garage.shown.id, 'triangle'); mid(L.pick); assert.equal(g.state, 'garage', 'still locked');
     mid(L.cell(6)); assert.equal(g.garage.shown.id, 'bubble'); mid(L.pick); assert.equal(g.state, 'title'); assert.equal(g.hangar.choice.machine.id, 'bubble');
+  }
+});
+test('the logbook works by touch, and every page fits its paper, on every shape of screen', () => {
+  const day = '2026-12-28'; g.book.seen = Object.fromEntries(g.book.pages.slice(1).map((p) => [p.id, { day, craft: 'triangle', times: 12, x: 900, y: 900 }]));
+  for (const phone of [UPRIGHT, SIDEWAYS, [320, 480, { dpr: 1, touch: true }], [667, 325, { dpr: 2, touch: true }], [780, 280, { dpr: 3, touch: true }], [1024, 698, { dpr: 2, touch: true }], [768, 954, { dpr: 2, touch: true }], [1280, 800]]) {
+    turn(phone); touchAt(...g.rowAt('LOGBOOK')); assert.equal(g.state, 'logbook'); const [w, h] = size(), L = g.pages.layout(), mid = ([x, y, a, b]) => touchAt(x + (a >> 1), y + (b >> 1)), bottom = L.paper[1] + L.paper[3];
+    for (const box of [L.paper, L.back ?? L.paper, L.more ?? L.paper, L.photo, L.cell(0), L.cell(49)]) assert.ok(box[0] >= 0 && box[1] >= 0 && box[0] + box[2] <= w && box[1] + box[3] <= h, `${box} is off the ${w}x${h} screen`);
+    for (let i = 0; i < 50; i++) { mid(L.cell(i)); assert.equal(g.pages.shown, g.book.pages[i]); assert.ok(g.pages.foot <= bottom - 2, `${g.pages.shown.id} ends at ${g.pages.foot}, below ${bottom} on ${w}x${h}`); }
+    if (L.back) mid(L.back); else tap('Escape'); assert.equal(g.state, 'title');
   }
 });
