@@ -1,7 +1,10 @@
 // Game flow: title, flight, results and free exploration.
 import { Screen, SW, SH, HUD_H, VIEW_H, TOUCH, TALL, SAFE, hex, mix } from './screen.js';
 import { World, loadPack } from './world.js';
-import { buildFleet, OUTLINE } from './sprites.js';
+import { OUTLINE } from './sprites.js';
+import { FLEET, craft, machineById } from './copters.js';
+import { Hangar, clock } from './hangar.js';
+import { createGarage } from './garage.js';
 import { Session, RULES, borderCheck, shuffled } from './session.js';
 import { PassengerSession } from './passenger.js';
 import { steer, turn } from './flight.js';
@@ -9,7 +12,7 @@ import { mapFrame, latText, lonText } from './projection.js';
 import { Input } from './input.js';
 import { findGround, randomStart, patch } from './ground.js';
 import { Quality, EFFECTS } from './quality.js';
-import { sfx, engine, unlock, toggleSound, soundOn } from './audio.js';
+import { sfx, engine, setVoice, unlock, toggleSound, soundOn } from './audio.js';
 
 const C = Object.fromEntries(Object.entries({
   ink: '#141a30', panel: '#2a3050', panelHi: '#4c5684', panelLo: '#141830', white: '#ffffff', pale: '#c8d2ec', dim: '#8490b8', gold: '#ffd84a', orange: '#ff9434',
@@ -18,30 +21,45 @@ const C = Object.fromEntries(Object.entries({
 const chrome = (f) => (f < 0.42 ? mix(C.white, hex('#ffe07a'), f / 0.42) : f < 0.5 ? hex('#8a2c1c') : mix(hex('#ff7a2c'), hex('#ffd84a'), (f - 0.5) * 2));
 
 const canvas = document.getElementById('game');
-const screen = new Screen(canvas), input = new Input(canvas), quality = new Quality(), fleet = buildFleet();
+const screen = new Screen(canvas), input = new Input(canvas), quality = new Quality();
 input.onUse = unlock;
 let packs = [], packIndex = 0, pack, world, state = 'loading', ms = 0, showFps = false;
 let heli, look, grey = 0, warned = 0, edge, session, card = 0, pinned = false, confetti = [], menu = 0, choice = 1, geo, rider = null, goodbye = null, showGrid = true, bank = 0, wasNear = false, lastTick = 0, paused = false, best = null;
 let stage = 'fly', stageTime = 0, spot = null, levels = { cities: 0, passenger: 0, practice: 0 }, pauseRow = 0, settings = false, settingsRow = 0, dust = [];
 let known = new Set(); // cities and landmarks named so far on this flight
+let site = null, rewards = [], airtime = 0; // a crash site, if there is one today; things just unlocked; seconds in the air
 
 const store = { get: (k) => { try { return Number(localStorage.getItem(k)) || 0; } catch { return 0; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } } };
 try { for (const e of EFFECTS) { const v = localStorage.getItem(`fx:${e}`); if (v === 'on' || v === 'off') quality.prefs[e] = v; } } catch { /* storage unavailable */ }
 try { showGrid = localStorage.getItem('fx:grid') !== 'off'; } catch { /* storage unavailable */ }
+const hangar = new Hangar(store), garage = createGarage({ screen, input, C, chrome, hangar, sfx });
 const bestKey = (kind, set) => `best:${pack.id}:${kind === 'cities' ? '' : `${kind}:`}${set.id}`;
 const MODES = [['cities', 'FIND CITIES'], ['passenger', 'PASSENGERS'], ['practice', 'FREE FLY']];
 
 async function usePack(i) {
   packIndex = (i + packs.length) % packs.length; state = 'loading';
-  pack = await loadPack(packs[packIndex]); world = new World(pack); geo = mapFrame(pack); toTitle();
+  pack = await loadPack(packs[packIndex]); world = new World(pack); geo = mapFrame(pack); hangar.use(pack); toTitle();
 }
-function resetHeli(at = pack.start) { heli = { x: at.x, y: at.y, vx: 0, vy: 0, angle: 0, alt: 1, power: 1, spin: 0 }; look = { x: 0, y: 0 }; grey = 0; confetti = []; dust = []; edge = { outside: 0 }; stage = 'fly'; rider = goodbye = null; }
-function toTitle() { state = 'title'; paused = settings = false; startDemo(); engine(0, 0); }
+function resetHeli(at = pack.start, { machine, paint } = hangar.choice) { heli = { x: at.x, y: at.y, vx: 0, vy: 0, angle: 0, alt: 1, power: 1, spin: 0, craft: craft(machine, paint), stats: machine.stats }; look = { x: 0, y: 0 }; grey = 0; confetti = []; dust = []; edge = { outside: 0 }; stage = 'fly'; rider = goodbye = null; }
+function toTitle() { state = 'title'; site = null; paused = settings = false; startDemo(); engine(0, 0); }
 function takeOff() { stage = 'takeoff'; stageTime = 0; heli.alt = heli.power = 0; }
+/** The demo shows off the whole fleet, apart from its secrets. */
+function demoCraft() { const all = FLEET.filter((m) => !m.secret), machine = all[Math.floor(Math.random() * all.length)]; return { machine, paint: Math.floor(Math.random() * machine.paints.length) }; }
+/** Now and then something has crashed out there, somewhere near the way between two places. */
+function hideWreck(places) {
+  site = null; if (!hangar.wreckToday()) return;
+  const clear = Object.values(pack.targets).concat(Object.values(pack.landmarks)).map((t) => ({ x: t.x, y: t.y, gap: 62 })).concat({ x: heli.x, y: heli.y, gap: 160 });
+  for (let n = 0; n < 400 && !site; n++) {
+    const i = Math.floor(Math.random() * places.length), a = places[i], b = places[(i + 1) % places.length], q = 0.25 + Math.random() * 0.5, x = Math.round(a.x + (b.x - a.x) * q + (Math.random() - 0.5) * 90), y = Math.round(a.y + (b.y - a.y) * q + (Math.random() - 0.5) * 90), p = patch(pack, x, y);
+    if (p.wet === 0 && p.inside === 1 && !clear.some((c) => Math.hypot(c.x - x, c.y - y) < c.gap)) site = { x, y };
+  }
+  if (!site) { const p = randomStart(pack, clear); site = { x: Math.round(p.x), y: Math.round(p.y) }; }
+}
+const strange = () => (site && !site.found && stage === 'fly' ? Math.max(0, 1 - Math.hypot(site.x - heli.x, site.y - heli.y) / 190) : 0);
 /** The title screen plays itself: a pilot wanders from city to city behind the menu. */
 function startDemo() {
   session = new Session(pack, pack.sets[Math.floor(Math.random() * pack.sets.length)], { practice: true });
-  known = new Set(); resetHeli(randomStart(pack, session.items.slice(0, 1).map((t) => ({ x: t.x, y: t.y, gap: 150 })))); session.begin(heli); card = 0; takeOff();
+  known = new Set(); resetHeli(randomStart(pack, session.items.slice(0, 1).map((t) => ({ x: t.x, y: t.y, gap: 150 }))), demoCraft()); session.begin(heli); card = 0; takeOff();
 }
 function flyDemo(dt) {
   if (stage !== 'fly') { if (autopilot(dt)) { if (stage === 'landing') startDemo(); else { stage = 'fly'; heli.alt = heli.power = 1; } } grey = 0; return; }
@@ -52,12 +70,12 @@ function flyDemo(dt) {
 function startGame(kind, set) {
   const passenger = kind === 'passenger'; session = passenger ? new PassengerSession(pack, set) : new Session(pack, set, { practice: kind === 'practice' });
   known = new Set(); resetHeli(randomStart(pack, (passenger ? session.pool : session.items).map((t, i) => ({ x: t.x, y: t.y, gap: i || passenger ? 45 : 150 }))));
-  session.begin(heli); state = 'play'; card = 1; pinned = kind === 'practice'; paused = false; wasNear = false; if (passenger) hail();
+  session.begin(heli); state = 'play'; airtime = 0; rewards = []; hideWreck(passenger ? session.pool : session.items); setVoice(heli.craft.machine.voice); card = 1; pinned = kind === 'practice'; paused = false; wasNear = false; if (passenger) hail();
   takeOff(); sfx.select();
 }
 /** Puts the next passenger on the ground where they are waiting. */
 function hail() { session.who = Math.floor(Math.random() * 6); rider = { x: session.goal.x, y: session.goal.y, who: session.who, pose: 'wave', waiting: true }; }
-function land() { stage = 'landing'; stageTime = 0; heli.downAt = undefined; spot = findGround(pack, heli.x, heli.y); }
+function land() { stage = 'landing'; stageTime = 0; heli.downAt = undefined; spot = heli.craft.machine.floats && patch(pack, heli.x, heli.y).wet === 1 ? { x: heli.x, y: heli.y, wet: true } : findGround(pack, heli.x, heli.y); }
 /** Touch down beside a waiting passenger, or where they asked to go. */
 function pullOver() {
   const { stand, job } = session.target; stage = 'stop'; stageTime = 0; heli.downAt = undefined;
@@ -65,7 +83,8 @@ function pullOver() {
 }
 function finish() {
   const key = bestKey(session.kind, session.set); best = store.get(key); if (!session.practice && session.score > best) store.set(key, session.score);
-  state = 'results'; choice = 1; engine(0, 0); sfx.end();
+  if (!session.practice) rewards.push(...hangar.record({ kind: session.kind, set: session.set.id, found: session.found, total: session.items.length, delivered: session.delivered, time: airtime, id: heli.craft.machine.id }));
+  state = 'results'; choice = 1; engine(0, 0); if (rewards.length) sfx.unlock(); else sfx.end();
 }
 const hum = (power, speed, bank) => engine(state === 'title' ? 0 : power, speed, bank);
 
@@ -91,7 +110,7 @@ function autopilot(dt) {
       }
     }
   }
-  if (heli.alt < 0.55 && heli.power > 0.45 && Math.random() < dt * 70) { // rotor wash
+  if (heli.alt < 0.55 && heli.power > 0.45 && heli.craft.machine.rotor.n && Math.random() < dt * 70) { // rotor wash
     const a = Math.random() * 6.28; dust.push({ x: heli.x + Math.cos(a) * 7, y: heli.y + Math.sin(a) * 6, vx: Math.cos(a) * 34, vy: Math.sin(a) * 28, life: 0.35 + Math.random() * 0.3 });
   }
   const l = 1 - Math.exp(-dt * 2.2); look.x -= look.x * l; look.y -= look.y * l;
@@ -112,6 +131,8 @@ function fly(dt, dir) {
   const was = heli.angle; steer(heli, dir, dt);
   bank += (Math.min(1, Math.abs(heli.angle - was) / (4 * dt)) - bank) * (1 - Math.exp(-dt * 3)); // lingers, so a turn is heard
   for (const p of world.places) if (Math.hypot(p.x - heli.x, p.y - heli.y) < RULES.reveal) known.add(p.id);
+  if (site && !site.found && state === 'play' && Math.hypot(site.x - heli.x, site.y - heli.y) < RULES.reveal) { site.found = ms; sfx.visitor(); rewards.push(...hangar.foundWreck()); }
+  if (state === 'play' && Math.random() < dt * 3 * strange()) sfx.static();
   edge = borderCheck(pack.outline, heli.x, heli.y);
   if (edge.outside > RULES.edgeLimit) { // the wind won't let you go any further
     const k2 = RULES.edgeLimit / edge.outside; heli.x = edge.x + (heli.x - edge.x) * k2; heli.y = edge.y + (heli.y - edge.y) * k2;
@@ -120,7 +141,7 @@ function fly(dt, dir) {
   grey = Math.max(0, Math.min(1, grey + (away ? dt : -dt) * 3));
   if (away && state !== 'title' && ms - warned > 900) { sfx.warn(); warned = ms; }
   const l = 1 - Math.exp(-dt * 2.2); look.x += (heli.vx * 0.34 - look.x) * l; look.y += (heli.vy * 0.22 - look.y) * l;
-  hum(1, Math.hypot(heli.vx, heli.vy) / RULES.speed, bank);
+  hum(1, Math.hypot(heli.vx, heli.vy) / (RULES.speed * heli.stats.speed), bank);
 }
 /** Keeps the helicopter in the part of the map that the flight log leaves free. */
 const view = () => world.camera(Math.round(heli.x) + Math.round(look.x + (TALL ? 0 : (card * cardWidth()) / 2)), Math.round(heli.y) + Math.round(look.y - (TALL ? (card * (cardTop() + cardHeight())) / 2 : 0)));
@@ -131,11 +152,12 @@ const midX = () => (SAFE.l + SW - SAFE.r) >> 1;
 /** On-screen buttons for touch, in the top left corner. */
 const BUTTON = 23, buttonY = (i) => SAFE.t + 3 + i * (BUTTON + 3);
 const buttonAt = (p) => (TOUCH && p && p.x < SAFE.l + BUTTON + 6 ? [0, 1].findIndex((i) => p.y >= buttonY(i) - 2 && p.y < buttonY(i) + BUTTON + 1) : -1);
+/** Wide phones have room for the menu beside the title. */
 function titleLayout() {
   const n = titleRows().length;
   if (TALL) { const row = 21, w = Math.min(SW - 16, 200), h = 28 + n * row, y = SH - SAFE.b - 28 - h; return { x: (SW - w) >> 1, w, y, h, row, freeX: SW >> 1, freeY: (100 + SAFE.t + y) >> 1, head: 98 + SAFE.t, demoY: y - 10 }; }
-  const x = 6 + SAFE.l, w = 158, bottom = SH - SAFE.b, row = TOUCH ? Math.min(21, Math.floor((bottom - 122) / n)) : 16, h = 28 + n * row, y = TOUCH ? 66 + Math.max(0, (bottom - 94 - h) >> 1) : 80;
-  return { x, w, y, h, row, freeX: (x + w + SW - SAFE.r) >> 1, freeY: (bottom + 44) >> 1, head: 64, demoY: bottom - 34 };
+  const x = 6 + SAFE.l, w = 158, bottom = SH - SAFE.b, wide = TOUCH && SW - SAFE.l - SAFE.r >= 420, row = TOUCH ? Math.min(22, Math.floor((bottom - (wide ? 64 : 122)) / n)) : 16, h = 28 + n * row, y = wide ? Math.max(6 + SAFE.t, (bottom - 24 - h) >> 1) : TOUCH ? 66 + Math.max(0, (bottom - 94 - h) >> 1) : 172 - h;
+  return { x, w, y, h, row, freeX: (x + w + SW - SAFE.r) >> 1, freeY: (bottom + 44) >> 1, head: 64, demoY: bottom - 34, wide };
 }
 const pauseLayout = () => { const row = TOUCH ? 21 : 14; return { row, y: Math.round(VIEW_H * (TALL ? 0.62 : 0.47)) - (TOUCH ? 8 : 0) }; };
 const settingsLayout = () => { const row = TOUCH ? 17 : 13, h = 43 + SETTINGS.length * row; return { row, h, x: midX() - 104, y: ((SH - h) >> 1) + 1 }; };
@@ -153,6 +175,8 @@ function update(dt) {
   input.poll();
   if (input.take('sound')) toggleSound();
   if (input.take('fps')) showFps = !showFps;
+  if (state === 'garage') { if (garage.update(dt)) toTitle(); return; }
+  if (rewards.length && (state === 'title' || state === 'results')) { if (input.take('go') || input.take('pause') || input.click) { rewards.shift(); if (rewards.length) sfx.unlock(); else sfx.tick(); } return; }
   if (state === 'title') flyDemo(dt);
   if (settings) { updateSettings(); return; }
   if (state === 'title') {
@@ -171,6 +195,7 @@ function update(dt) {
     if (input.take('card') || button === 1) pinned = !pinned;
     const t = session.target; let e = null;
     if (stage === 'fly') {
+      if (session.phase !== 'verdict' || !session.items.every((i) => i.status !== 'open')) airtime += dt;
       fly(dt, input.direction(heliOnScreen()));
       if (session.practice && (input.take('go') || bar) && session.skip(heli)) sfx.tick();
       else e = session.update(dt, heli);
@@ -245,9 +270,10 @@ function drawPlay(dt) {
   if (!ride) for (const i of session.items) if (i.status === 'found') world.flag(screen, cam, i, true);
   if (g > 0) world.glow(screen, cam, session.goal, 0.35 + g * 0.65, ms);
   const justFound = session.phase === 'verdict' && t.status === 'found';
+  if (site) { world.wreck(screen, cam, site, ms, craft(machineById('saucer'))); if (site.found) world.name(screen, cam, { name: 'CRASHED UFO', x: site.x, y: site.y, tag: [0, 16] }, hex('#8cffa0')); }
   drawDust(cam); world.names(screen, cam, (p) => (known.has(p.id) || (session.practice && p.landmark)) && !(justFound && p.id === t.id));
   for (const p of [goodbye, rider]) if (p) world.person(screen, cam, p, ms);
-  world.helicopter(screen, cam, heli, fleet);
+  world.helicopter(screen, cam, heli, ms);
   if (justFound) world.name(screen, cam, { ...t, tag: [0, 19] }, C.gold); // clear of the helicopter
   drawConfetti(cam);
   if (quality.fx.clouds) world.cloudTops(screen, cam, ms);
@@ -265,26 +291,28 @@ function drawPlay(dt) {
   if (session.phase === 'brief') banner(cx, session.practice ? 'NEXT CITY' : ride ? (session.carrying ? 'TAKE YOUR PASSENGER TO' : 'PICK UP A PASSENGER AT') : 'FLY TO', t.name, C.gold);
   if (stage === 'landing') banner(midX(), session.practice ? 'PRACTICE COMPLETE' : 'FLIGHT COMPLETE', ride ? `DELIVERED ${session.delivered}` : `FOUND ${session.found} OF ${session.items.length}`, C.gold);
   if (session.phase === 'verdict') banner(cx, t.status === 'found' ? (session.practice ? 'FOUND!' : `FOUND! +${t.points}`) : "TIME'S UP - MISSED", t.name, t.status === 'found' ? C.green : C.red);
+  if (site?.found && ms - site.found < 4200) banner(cx, 'THE COMPASS IS SPINNING...', 'CRASHED UFO FOUND!', hex('#8cffa0'), session.phase === 'fly' || edge.outside > RULES.edgeGrace ? 0 : 28);
   if (stage === 'fly') warning(cam, cx); hud(); if (TOUCH) buttons();
   if (paused) { const L = pauseLayout(), mid = midX(); screen.shadeRect(0, 0, SW, VIEW_H, C.shadow, 0.55); screen.text('big', 'PAUSED', mid, L.y - 30, chrome, { scale: 2, align: 'center', outline: OUTLINE }); ['RESUME', 'SETTINGS', 'QUIT TO TITLE'].forEach((n, i) => { const on = i === pauseRow; if (on || TOUCH) screen.rect(mid - 60, L.y - 3 - (TOUCH ? 3 : 0) + i * L.row, 120, TOUCH ? 18 : 12, on ? C.panelHi : C.panel); screen.text('small', n, mid, L.y + i * L.row, on ? C.gold : C.white, { align: 'center' }); }); }
 }
-function drawDust(cam) { for (const p of dust) { const y = Math.round(p.y) - cam.y; if (y < VIEW_H) for (const [i, j] of [[0, 0], [1, 0], [0, 1]]) screen.blend(Math.round(p.x) - cam.x + i, y + j, hex('#f4e6ba'), Math.min(0.75, p.life * 1.8)); } }
+function drawDust(cam) { for (const p of dust) { const y = Math.round(p.y) - cam.y; if (y < VIEW_H) for (const [i, j] of [[0, 0], [1, 0], [0, 1]]) screen.blend(Math.round(p.x) - cam.x + i, y + j, stage === 'landing' && spot?.wet ? hex('#d4f0ff') : hex('#f4e6ba'), Math.min(0.75, p.life * 1.8)); } }
 function drawConfetti(cam) { for (const p of confetti) { const y = Math.round(p.y) - cam.y; if (y < VIEW_H) screen.dot(Math.round(p.x) - cam.x, y, p.c); } }
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], miles = (t) => Math.round((Math.hypot(t.x - heli.x, t.y - heli.y) * pack.metersPerPixel) / 1609);
-/** Position readout, joined by compass and speed while moving. */
+/** Position readout and helicopter name, joined by compass and speed while moving. */
 function instruments() {
-  const [lon, lat] = geo.toLL(heli.x, heli.y), at = `${latText(lat)} ${lonText(lon)}`, v = Math.hypot(heli.vx, heli.vy), moving = v > 6, w = moving ? 76 : 48, h = moving ? 26 : 9, y = VIEW_H - h - 2, l = SAFE.l;
+  const [lon, lat] = geo.toLL(heli.x, heli.y), at = `${latText(lat)} ${lonText(lon)}`, v = Math.hypot(heli.vx, heli.vy), moving = v > 6, who = heli.craft.machine.name, odd = strange(), long = screen.width('small', who), w = moving ? Math.max(76, 31 + long) : Math.max(48, 4 + long), h = moving ? 34 : 17, y = VIEW_H - h - 2, l = SAFE.l;
   screen.shadeRect(2 + l, y, w, h, C.shadow, 0.68);
-  if (!moving) { screen.text('small', at, 4 + l, y + 2, C.white); return; }
-  const a = Math.atan2(heli.vx, -heli.vy), cx = 14 + l, cy = y + 13;
+  if (!moving) { screen.text('small', who, 4 + l, y + 2, C.orange); screen.text('small', at, 4 + l, y + 10, C.white); return; }
+  const a = Math.atan2(heli.vx, -heli.vy) + (odd ? odd * 5 * Math.sin(ms / 210 + 2 * Math.sin(ms / 570)) : 0), cx = 14 + l, cy = y + 17;
+  screen.text('small', who, 29 + l, y + 3, C.orange);
   for (let i = 0; i < 40; i++) { const q = (i / 40) * Math.PI * 2; screen.dot(cx + Math.round(Math.cos(q) * 10), cy + Math.round(Math.sin(q) * 10), i % 10 === 0 ? C.white : C.dim); }
   screen.rect(cx, cy - 10, 1, 3, C.red);
   for (let r = -4; r <= 7; r++) { const x = cx + Math.round(Math.sin(a) * r), Y = cy - Math.round(Math.cos(a) * r); screen.dot(x, Y, r > 0 ? C.gold : C.pale); if (r > 0 && r < 4) { screen.dot(x + Math.round(Math.cos(a)), Y + Math.round(Math.sin(a)), C.gold); screen.dot(x - Math.round(Math.cos(a)), Y - Math.round(Math.sin(a)), C.gold); } }
-  const deg = Math.round(((a * 180) / Math.PI + 360) % 360) % 360;
-  screen.text('small', `${Math.round((v / RULES.speed) * 150)} MPH`, 29 + l, y + 3, C.gold); screen.text('small', `${POINTS[Math.round(deg / 45) % 8]} ${String(deg).padStart(3, '0')}`, 29 + l, y + 11, C.white); screen.text('small', at, 29 + l, y + 19, C.pale);
+  const deg = Math.round((((a * 180) / Math.PI) % 360) + 360) % 360;
+  screen.text('small', `${Math.round((v / RULES.speed) * 150)} MPH`, 29 + l, y + 11, C.gold); screen.text('small', `${POINTS[Math.round(deg / 45) % 8]} ${String(deg).padStart(3, '0')}`, 29 + l, y + 19, C.white); screen.text('small', at, 29 + l, y + 27, C.pale);
 }
-function banner(cx, small, big, color) {
-  const w = Math.max(screen.width('big', big), screen.width('small', small)) + 16, x = cx - (w >> 1), y = 12 + SAFE.t;
+function banner(cx, small, big, color, down = 0) {
+  const w = Math.max(screen.width('big', big), screen.width('small', small)) + 16, x = cx - (w >> 1), y = 12 + SAFE.t + down;
   screen.shadeRect(x, y, w, 23, C.shadow, 0.72); screen.rect(x, y, w, 1, color); screen.rect(x, y + 22, w, 1, color);
   screen.text('small', small, cx, y + 3, C.white, { align: 'center' }); screen.text('big', big, cx, y + 11, color, { align: 'center', shadow: C.shadow });
 }
@@ -380,6 +408,7 @@ function titleRows() {
     best: kind === 'practice' ? 0 : store.get(bestKey(kind, pack.sets[levels[kind]])),
   }));
   if (packs.length > 1) rows.push({ name: 'MAP', value: pack.name, change: (d) => void usePack(packIndex + d), note: 'CHOOSE WHERE TO FLY' });
+  rows.push({ name: 'GARAGE', go: () => { state = 'garage'; garage.open(); sfx.select(); }, note: `${hangar.owned} OF ${FLEET.length} HELICOPTERS UNLOCKED`, value: null });
   rows.push({ name: 'SETTINGS', go: openSettings, note: 'EFFECTS, GRID LINES AND SOUND' }); return rows;
 }
 function drawTitle() {
@@ -389,12 +418,12 @@ function drawTitle() {
   for (const i of session.items) if (i.status === 'found') world.flag(screen, cam, i, true);
   world.names(screen, cam, (p) => known.has(p.id));
   const g = session.glow(heli); if (g > 0) world.glow(screen, cam, t, 0.35 + g * 0.65, ms);
-  drawDust(cam); world.helicopter(screen, cam, heli, fleet); drawConfetti(cam); if (fx.clouds) world.cloudTops(screen, cam, ms);
+  drawDust(cam); world.helicopter(screen, cam, heli, ms); drawConfetti(cam); if (fx.clouds) world.cloudTops(screen, cam, ms);
   const mid = midX(), top = SAFE.t, end = SH - SAFE.b;
   screen.shadeRect(0, 0, SW, L.head, C.shadow, 0.38); screen.shadeRect(L.x, L.y, L.w, L.h, C.shadow, 0.72); screen.shadeRect(0, end - 24, SW, SH - end + 24, C.shadow, 0.72);
   if (TALL) ['GEO', 'COPTER'].forEach((s, i) => screen.text('big', s, mid, top + 10 + i * 34, chrome, { scale: 4, align: 'center', outline: OUTLINE, shadow: C.shadow }));
-  else screen.text('big', 'GEO COPTER', mid, 14, chrome, { scale: 3, align: 'center', outline: OUTLINE, shadow: C.shadow });
-  screen.text('big', pack.name, mid, TALL ? top + 82 : 47, C.white, { align: 'center', outline: OUTLINE });
+  else screen.text('big', 'GEO COPTER', L.wide ? L.freeX : mid, 14, chrome, { scale: 3, align: 'center', outline: OUTLINE, shadow: C.shadow });
+  screen.text('big', pack.name, L.wide ? L.freeX : mid, TALL ? top + 82 : 47, C.white, { align: 'center', outline: OUTLINE });
   const rows = titleRows();
   rows.forEach((r, i) => {
     const y = L.y + 8 + i * L.row, on = i === menu; if (on) screen.shadeRect(L.x + 3, y - 4, L.w - 6, 14, C.orange, 0.55);
@@ -437,7 +466,7 @@ function drawResults() {
   for (const { t, lx, ly } of ovItems) screen.text('small', t.name, L.mx + lx, L.my + ly, t.status === 'found' ? C.white : hex('#ffa898'), { outline: OUTLINE });
   const ride = session.kind === 'passenger', f = ride ? Math.min(1, session.delivered / 15) : session.found / n, rank = session.practice ? 'WELL FLOWN!' : f === 1 ? 'ACE PILOT!' : f >= 0.8 ? 'CAPTAIN' : f >= 0.5 ? 'NAVIGATOR' : f >= 0.25 ? 'CO-PILOT' : 'ROOKIE';
   screen.text('big', rank, L.hx, L.hy + 6, chrome, { align: 'center', outline: OUTLINE });
-  screen.text('small', ride ? `PASSENGERS DELIVERED: ${session.delivered}` : `FOUND ${session.found} OF ${n}`, L.hx, L.hy + 18, C.pale, { align: 'center' }); if (session.practice) screen.text('small', 'READY TO TRY IT AGAINST THE CLOCK?', L.hx, L.hy + 30, C.gold, { align: 'center' });
+  screen.text('small', ride ? `PASSENGERS DELIVERED: ${session.delivered}` : `FOUND ${session.found} OF ${n}${session.practice ? '' : ` IN ${clock(airtime)}`}`, L.hx, L.hy + 18, C.pale, { align: 'center' }); if (session.practice) screen.text('small', 'READY TO TRY IT AGAINST THE CLOCK?', L.hx, L.hy + 30, C.gold, { align: 'center' });
   else screen.text('big', `SCORE ${session.score}`, L.hx, L.hy + 27, C.gold, { align: 'center' });
   if (!session.practice) screen.text('small', session.score > best ? 'NEW BEST SCORE!' : `BEST ${best}`, L.hx, L.hy + 38, session.score > best && ms % 500 < 300 ? C.white : C.green, { align: 'center' });
   list.forEach((t, i) => {
@@ -450,7 +479,7 @@ function drawExplore(dt) {
   const cam = drawScene(dt);
   const missed = new Set(); for (const t of results()) { world.flag(screen, cam, t, t.status === 'found'); known.add(t.id); if (t.status !== 'found' && !(t.id in pack.landmarks)) missed.add(t); }
   world.names(screen, cam, (p) => (p.landmark || known.has(p.id)) && ![...missed].some((t) => t.id === p.id)); for (const t of missed) world.name(screen, cam, t, hex('#ffa898'));
-  world.helicopter(screen, cam, heli, fleet); instruments(); warning(cam);
+  world.helicopter(screen, cam, heli, ms); instruments(); warning(cam);
   statusBar(); const x = 34 + SAFE.l, key = 'GREEN FLAG: FOUND   RED FLAG: MISSED', back = TOUCH ? 'TAP HERE: BACK' : 'ENTER: BACK';
   screen.text('big', 'EXPLORE THE ANSWERS', x, VIEW_H + 5, C.gold); screen.text('small', TALL ? key : `${key}   ${back}`, x, VIEW_H + 16, C.pale); if (TALL) screen.text('small', back, x, VIEW_H + 26, C.white);
 }
@@ -462,14 +491,15 @@ function frame(gap) {
   const dt = Math.min(gap, 50) / 1000; if (!paused) { ms += dt * 1000; if (heli) heli.spin += dt * 21 * heli.power; }
   if (state === 'loading') { screen.fill(C.ink); screen.text('big', 'LOADING MAP...', midX(), (SH >> 1) - 4, C.gold, { align: 'center' }); screen.present(); input.endFrame(); return; }
   update(dt); input.endFrame(); if (state === 'loading') return;
-  if (state === 'title') drawTitle(); else if (state === 'play') drawPlay(dt); else if (state === 'results') drawResults(); else drawExplore(dt);
+  if (state === 'title') drawTitle(); else if (state === 'garage') garage.draw(ms); else if (state === 'play') drawPlay(dt); else if (state === 'results') drawResults(); else drawExplore(dt);
   if (settings) drawSettings();
+  if (rewards.length && (state === 'title' || state === 'results')) garage.reward(rewards[0], ms, rewards.length > 1);
   if (showFps) { const s = `${Math.round(quality.fps)} FPS  ${quality.fx.name}`; const x = TOUCH ? SAFE.l + BUTTON + 6 : 0, y = SAFE.t; screen.rect(x, y, screen.width('small', s) + 4, 9, C.shadow); screen.text('small', s, x + 2, y + 2, C.white); }
   if (!soundOn()) screen.text('small', 'MUTE', SW - SAFE.r - 4, SAFE.t + 2, C.dim, { align: 'right', outline: OUTLINE });
   screen.present();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') { paused = true; pauseRow = 0; engine(0, 0); } });
-window.geocopter = { get heli() { return heli; }, get session() { return session; }, get state() { return state; }, get stage() { return stage; }, get rider() { return rider; }, get known() { return known; }, get onScreen() { return heliOnScreen(); }, quality, step: frame }; // for debugging and tests
+window.geocopter = { get heli() { return heli; }, get session() { return session; }, get state() { return state; }, get stage() { return stage; }, get rider() { return rider; }, get known() { return known; }, get site() { return site; }, set site(at) { site = at; }, get rewards() { return rewards; }, get airtime() { return airtime; }, hangar, garage, get onScreen() { return heliOnScreen(); }, quality, step: frame }; // for debugging and tests
 requestAnimationFrame(tick);
 (async () => {
   try { packs = globalThis.MAP_PACKS ? Object.keys(globalThis.MAP_PACKS) : await (await fetch('packs/index.json')).json(); await usePack(0); }

@@ -24,7 +24,7 @@ test('a computer gets 320x200, and a phone gets a screen of its own shape', () =
   }
 });
 test('upright: change the level, start, steer by finger, use both buttons, turn the phone, and finish', () => {
-  turn(UPRIGHT); const [w, h] = size(), row = (i) => h - 140 + 8 + i * 21 + 3;
+  turn(UPRIGHT); const [w, h] = size(), row = (i) => h - 161 + 8 + i * 21 + 3;
   for (let n = 0; n < 3; n++) touchAt(190, row(0)); assert.equal(g.state, 'title'); // round to easy again
   touchAt(60, row(0)); assert.equal(g.state, 'play'); assert.equal(g.session.kind, 'cities'); assert.equal(g.session.set.id, 'easy');
   assert.ok(chase(() => g.session.found === 2 && g.session.phase === 'fly', 120), 'two cities by finger');
@@ -32,14 +32,25 @@ test('upright: change the level, start, steer by finger, use both buttons, turn 
   finger('down', w - 5, 200, 1); step(40); finger('down', 12, 40, 2); step(); finger('up', 12, 40, 2); step(20); assert.ok(g.heli.vx > 50, 'a second finger on the log button does not stop the helicopter');
   finger('up', 0, 0, 1); turn(SIDEWAYS); assert.ok(canvas.width > canvas.height); assert.equal(g.state, 'play');
   assert.ok(chase(() => g.state === 'results', 300), 'finish sideways'); assert.equal(g.session.found, 10);
+  for (let n = 0; n < 20 && g.rewards.length; n++) touchAt(400, 100); assert.equal(g.state, 'results');
 });
 test('results: fly over the answers, come back, and return to the title by touch', () => {
   const at = (i) => { const [w, h] = size(), ox = 29 + ((w - 58 - 426) >> 1), oy = Math.max(0, (h - 13 - 200) >> 1); touchAt(ox + 370, oy + 61 + i * 26 + 10); };
   at(1); assert.equal(g.state, 'explore'); touchAt(200, canvas.height - 20); assert.equal(g.state, 'results'); at(2); assert.equal(g.state, 'title');
 });
 test('passengers and free fly work by touch', () => {
-  turn(UPRIGHT); const [w, h] = size(), row = (i) => h - 140 + 8 + i * 21 + 3, quit = () => { touchAt(12, 12); touchAt(w >> 1, Math.round((h - 36) * 0.62) - 8 + 42 + 3); assert.equal(g.state, 'title'); };
+  turn(UPRIGHT); const [w, h] = size(), row = (i) => h - 161 + 8 + i * 21 + 3, quit = () => { touchAt(12, 12); touchAt(w >> 1, Math.round((h - 36) * 0.62) - 8 + 42 + 3); assert.equal(g.state, 'title'); };
   touchAt(60, row(1)); assert.equal(g.session.kind, 'passenger'); assert.ok(chase(() => g.session.delivered === 1, 120)); quit();
   touchAt(60, row(2)); assert.ok(g.session.practice); assert.ok(flyUntil(() => g.stage === 'fly', 10)); const first = g.session.target.id; touchAt(w - 20, h - 20); assert.notEqual(g.session.target.id, first); quit();
-  touchAt(60, row(3)); step(); touchAt(w >> 1, ((h - 162) >> 1) + 1 + 28 + 6 * 17); touchAt(60, row(0)); assert.equal(g.state, 'play', 'settings opened and closed');
+  touchAt(60, row(4)); step(); touchAt(w >> 1, ((h - 162) >> 1) + 1 + 28 + 6 * 17); touchAt(60, row(0)); assert.equal(g.state, 'play', 'settings opened and closed');
+});
+test('the garage works by touch, both ways up', () => {
+  for (const phone of [UPRIGHT, SIDEWAYS]) {
+    turn(phone); while (g.state !== 'title') { touchAt(12, 12); step(); const [w, h] = size(); touchAt(w >> 1, Math.round((h - 36) * (w > h ? 0.47 : 0.62)) - 8 + 42 + 3); }
+    const [w, h] = size(); if (w > h) { const row = 22, top = Math.max(6, (h - 11 - 24 - 28 - 5 * row) >> 1); for (let y = top; y < h && g.state === 'title'; y += 1) if (y === top + 8 + 3 * row) touchAt(70, y); } else touchAt(60, h - 161 + 8 + 3 * 21 + 3);
+    assert.equal(g.state, 'garage'); const L = g.garage.layout(), mid = ([x, y, a, b]) => touchAt(x + (a >> 1), y + (b >> 1));
+    for (const box of [L.bay, L.pick, L.back, L.cell(0), L.cell(11)]) assert.ok(box[0] >= 0 && box[1] >= 0 && box[0] + box[2] <= w && box[1] + box[3] <= h, `${box} is off the ${w}x${h} screen`);
+    mid(L.cell(11)); assert.equal(g.garage.shown.id, 'triangle'); mid(L.pick); assert.equal(g.state, 'garage', 'still locked');
+    mid(L.cell(6)); assert.equal(g.garage.shown.id, 'bubble'); mid(L.pick); assert.equal(g.state, 'title'); assert.equal(g.hangar.choice.machine.id, 'bubble');
+  }
 });
