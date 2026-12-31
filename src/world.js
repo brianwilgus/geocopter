@@ -30,6 +30,7 @@ export class World {
       p.forEach(([x, y], i) => { if (i) at.push(at[i - 1] + Math.hypot(x - p[i - 1][0], y - p[i - 1][1])); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
       return { p, at, len: at.at(-1), x0, y0, x1, y1 };
     });
+    this.places = [...Object.entries(pack.targets).map(([id, p]) => ({ id, ...p })), ...Object.entries(pack.landmarks).map(([id, p]) => ({ id, ...p, landmark: true }))];
     this.cars = Array.from({ length: 46 }, () => ({ lane: null }));
     this.clouds = Array.from({ length: 6 }, (_, i) => ({ x: (i * 197) % 760, y: ((i * 131) % 520), art: makeCloud(i) }));
     this.palette(0, 0);
@@ -95,9 +96,9 @@ export class World {
       if (across) s.text('small', latText(v), 3, Math.round(at) - 6, WHITE, { outline: INK }); else s.text('small', lonText(v), Math.round(at) + 3, 3, WHITE, { outline: INK });
     }
   }
-  /** Landmark names appear as you fly over them, or all at once when exploring. */
-  sights(s, cam, h, all) {
-    for (const l of Object.values(this.pack.landmarks)) if (all || Math.hypot(l.x - h.x, l.y - h.y) < 34) this.name(s, cam, { ...l, y: l.y + 7 }, hex('#ffe07a'));
+  /** Names of every city and landmark for which show(place) is true. */
+  names(s, cam, show) {
+    for (const p of this.places) if (p.x > cam.x - 90 && p.x < cam.x + SW + 90 && p.y > cam.y - 30 && p.y < cam.y + SH + 30 && show(p)) this.name(s, cam, p, p.landmark ? hex('#ffe07a') : WHITE);
   }
   /** rider: { x, y, who, pose: 'wave' | 'walk' } */
   person(s, cam, rider, ms) {
@@ -128,7 +129,8 @@ export class World {
     const x = t.x - cam.x, y = t.y - cam.y - 9, c = found ? [hex('#46d05a'), hex('#1f8a3c')] : [hex('#ff5a4a'), hex('#a8202c')];
     ART.flag.forEach((r, j) => [...r].forEach((ch, i) => { if (ch !== '.' && y + j < VIEW_H) s.dot(x + i, y + j, ch === 'o' ? OUTLINE : ch === 'g' ? c[0] : c[1]); }));
   }
-  name(s, cam, t, color) { s.text('small', t.name, t.x - cam.x, t.y - cam.y + 5, color, { align: 'center', outline: INK }); }
+  /** t.tag is where the name goes, measured from the place; the map builder picks it so that names never overlap. */
+  name(s, cam, t, color) { s.text('small', t.name, t.x - cam.x + t.tag[0], t.y - cam.y + t.tag[1], color, { align: 'center', outline: INK }); }
 
   cloudShadows(s, cam, ms) { this.eachCloud(cam, ms, (c, x, y) => { for (let j = 0; j < c.h; j += 1) for (let i = 0; i < c.w; i++) if (c.px[j * c.w + i]) this.shade(s, cam, x + i - 26, y + j + 34); }); }
   cloudTops(s, cam, ms) {

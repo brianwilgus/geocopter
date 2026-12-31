@@ -24,7 +24,7 @@ When a run ends, the results screen labels every place on the map, and you can f
 ### Finding your way
 
 - **Roads and water:** highway shields and the names of rivers and lakes are on the map
-- **Landmarks:** each one has its own icon, and its name appears when you fly close
+- **City and landmark names:** fly over any city or landmark and its name appears, then stays on the map for the rest of that flight. Every landmark has its own icon
 - **Latitude and longitude:** there is a line every half degree, and your own position is always at the bottom left
 - **Compass and speed:** shown at the bottom left while you are moving
 - **Flight log (Tab):** lists each place with its latitude, longitude and distance from you in miles
@@ -37,7 +37,7 @@ Open Settings from the title screen or the pause menu. Clouds, road traffic and 
 <!-- guide:start -->
 ## Picture guide to Georgia
 
-These are the 24 cities and 21 landmarks in the game, as they look from the helicopter.
+These are the 24 cities and 24 landmarks in the game, as they look from the helicopter.
 
 ### Cities
 
@@ -95,6 +95,9 @@ The level is the easiest one that includes the city.
 | <img src="docs/places/helen.png" width="240" alt="Helen on the game map"> | **Helen**<br>34.7° N, 83.7° W | A fading mountain logging town that gave itself a makeover in the late 1960s and became a Bavarian village. It now throws an Oktoberfest that lasts for weeks. |
 | <img src="docs/places/plains.png" width="240" alt="Plains on the game map"> | **Plains**<br>32.0° N, 84.4° W | The tiny hometown of President Jimmy Carter, who was a peanut farmer. A 13-foot smiling peanut still greets visitors. |
 | <img src="docs/places/rockcity.png" width="240" alt="Rock City on the game map"> | **Rock City**<br>35.0° N, 85.3° W | A maze of giant rocks and gardens on Lookout Mountain. It became famous when Clark Byers painted "See Rock City" on some 900 barns across 19 states. |
+| <img src="docs/places/dahlonega.png" width="240" alt="Dahlonega on the game map"> | **Dahlonega**<br>34.5° N, 84.0° W | Gold turned up in these hills in 1828 and set off one of the first gold rushes in the country. The 1836 courthouse on the square is now a gold museum, and its bricks have flecks of gold in them. |
+| <img src="docs/places/sapelo.png" width="240" alt="Sapelo Island on the game map"> | **Sapelo Island**<br>31.4° N, 81.3° W | A wild barrier island you reach by ferry, with a candy-striped lighthouse that dates from 1820. Descendants of enslaved West Africans keep Gullah Geechee traditions alive here in the community of Hog Hammock. |
+| <img src="docs/places/titan.png" width="240" alt="Titan Missile on the game map"> | **Titan Missile**<br>32.0° N, 83.8° W | Yes, that is a real Cold War missile standing beside Interstate 75 in Cordele. The local Rotary Club helped bring the unarmed rocket to town in 1969, and at almost 100 feet tall it has been startling drivers ever since. |
 <!-- guide:end -->
 
 ## How it fits together
@@ -103,7 +106,7 @@ The tools need Node 22 or newer. There are no packages to install.
 
 | Path | What it does |
 | --- | --- |
-| `src/` | The game. `session.js` holds the rules and tuning numbers (speed, glow distance, border limits); `passenger.js` holds Passenger Mode and its timing; `ground.js` picks start and landing spots |
+| `src/` | The game. `session.js` holds the rules and tuning numbers (speed, how close a place glows or shows its name, border limits); `passenger.js` holds Passenger Mode and its timing; `ground.js` picks start and landing spots |
 | `packs/` | Finished maps the game loads, listed in `packs/index.json` |
 | `tools/packs/*.mjs` | One definition file per map: area, places, difficulty sets, labels |
 | `tools/build-map.mjs`, `tools/lib/draw.mjs` | Turn real geographic data into the pixel-art map |
@@ -119,13 +122,15 @@ After changing anything in `src/` or `packs/`, run `npm run build` to refresh th
 
 Edit `towns` and `sets` in `tools/packs/georgia.mjs`, then run `npm run map && npm run build`. A set can hold any kind of place, as long as it has a name and a longitude/latitude.
 
+Every map has the same number of landmarks as cities, currently 24 of each in Georgia. The map build stops with an error if they differ, and `npm test` checks it too.
+
 To add a landmark, draw its icon in `tools/lib/icons.mjs` and list it under `landmarks` in the map's definition file with a name and position.
 
 Then add a name and a sentence or two for each new place in `tools/packs/georgia-guide.mjs` and run `npm run guide` to refresh the picture guide.
 
 ## Adding another US state
 
-1. Copy `tools/packs/georgia.mjs` to, say, `tennessee.mjs`. Set `id`, `name`, the Census `fips` code, `bounds`, `projection`, `start`, places and labels.
+1. Copy `tools/packs/georgia.mjs` to, say, `tennessee.mjs`. Set `id`, `name`, the Census `fips` code, `bounds`, `projection`, `start`, cities, the same number of landmarks, and labels.
 2. Run `node tools/fetch-data.mjs tennessee`, then `node tools/build-map.mjs tennessee`.
 3. Add `"tennessee"` to `packs/index.json` and run `npm run build`. The title screen then lets players switch maps with left/right.
 

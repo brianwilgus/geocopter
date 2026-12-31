@@ -23,6 +23,7 @@ input.onUse = unlock;
 let packs = [], packIndex = 0, pack, world, state = 'loading', ms = 0, showFps = false;
 let heli, look, grey = 0, warned = 0, edge, session, card = 0, pinned = false, confetti = [], menu = 0, choice = 1, geo, rider = null, goodbye = null, showGrid = true, bank = 0, wasNear = false, lastTick = 0, paused = false, best = null;
 let stage = 'fly', stageTime = 0, spot = null, levels = { cities: 0, passenger: 0, practice: 0 }, pauseRow = 0, settings = false, settingsRow = 0, dust = [];
+let known = new Set(); // cities and landmarks named so far on this flight
 
 const store = { get: (k) => { try { return Number(localStorage.getItem(k)) || 0; } catch { return 0; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } } };
 try { for (const e of EFFECTS) { const v = localStorage.getItem(`fx:${e}`); if (v === 'on' || v === 'off') quality.prefs[e] = v; } } catch { /* storage unavailable */ }
@@ -40,7 +41,7 @@ function takeOff() { stage = 'takeoff'; stageTime = 0; heli.alt = heli.power = 0
 /** The title screen plays itself: a pilot wanders from city to city behind the menu. */
 function startDemo() {
   session = new Session(pack, pack.sets[Math.floor(Math.random() * pack.sets.length)], { practice: true });
-  resetHeli(randomStart(pack, session.items.slice(0, 1).map((t) => ({ x: t.x, y: t.y, gap: 150 })))); session.begin(heli); card = 0; takeOff();
+  known = new Set(); resetHeli(randomStart(pack, session.items.slice(0, 1).map((t) => ({ x: t.x, y: t.y, gap: 150 })))); session.begin(heli); card = 0; takeOff();
 }
 function flyDemo(dt) {
   if (stage !== 'fly') { if (autopilot(dt)) { if (stage === 'landing') startDemo(); else { stage = 'fly'; heli.alt = heli.power = 1; } } grey = 0; return; }
@@ -50,7 +51,7 @@ function flyDemo(dt) {
 }
 function startGame(kind, set) {
   const passenger = kind === 'passenger'; session = passenger ? new PassengerSession(pack, set) : new Session(pack, set, { practice: kind === 'practice' });
-  resetHeli(randomStart(pack, (passenger ? session.pool : session.items).map((t, i) => ({ x: t.x, y: t.y, gap: i || passenger ? 45 : 150 }))));
+  known = new Set(); resetHeli(randomStart(pack, (passenger ? session.pool : session.items).map((t, i) => ({ x: t.x, y: t.y, gap: i || passenger ? 45 : 150 }))));
   session.begin(heli); state = 'play'; card = 1; pinned = kind === 'practice'; paused = false; wasNear = false; if (passenger) hail();
   takeOff(); sfx.select();
 }
@@ -110,6 +111,7 @@ function board(t, dt) {
 function fly(dt, dir) {
   const was = heli.angle; steer(heli, dir, dt);
   bank += (Math.min(1, Math.abs(heli.angle - was) / (4 * dt)) - bank) * (1 - Math.exp(-dt * 3)); // lingers, so a turn is heard
+  for (const p of world.places) if (Math.hypot(p.x - heli.x, p.y - heli.y) < RULES.reveal) known.add(p.id);
   edge = borderCheck(pack.outline, heli.x, heli.y);
   if (edge.outside > RULES.edgeLimit) { // the wind won't let you go any further
     const k2 = RULES.edgeLimit / edge.outside; heli.x = edge.x + (heli.x - edge.x) * k2; heli.y = edge.y + (heli.y - edge.y) * k2;
@@ -218,11 +220,11 @@ function drawPlay(dt) {
   const cam = drawScene(dt), t = session.target, g = session.glow(heli), ride = session.kind === 'passenger';
   if (!ride) for (const i of session.items) if (i.status === 'found') world.flag(screen, cam, i, true);
   if (g > 0) world.glow(screen, cam, session.goal, 0.35 + g * 0.65, ms);
-  if (session.practice) for (const i of session.items) if (i.status === 'found' && i !== t) world.name(screen, cam, i, C.white);
-  drawDust(cam); world.sights(screen, cam, heli, session.practice);
+  const justFound = session.phase === 'verdict' && t.status === 'found';
+  drawDust(cam); world.names(screen, cam, (p) => (known.has(p.id) || (session.practice && p.landmark)) && !(justFound && p.id === t.id));
   for (const p of [goodbye, rider]) if (p) world.person(screen, cam, p, ms);
   world.helicopter(screen, cam, heli, fleet);
-  if (session.phase === 'verdict' && t.status === 'found') world.name(screen, cam, { ...t, y: t.y + 14 }, C.gold);
+  if (justFound) world.name(screen, cam, { ...t, tag: [0, 19] }, C.gold); // clear of the helicopter
   drawConfetti(cam);
   if (quality.fx.clouds) world.cloudTops(screen, cam, ms);
   if (session.practice && stage === 'fly' && session.phase !== 'verdict' && edge.outside <= RULES.edgeGrace) { // point the way to the next city
@@ -336,7 +338,8 @@ function drawTitle() {
   const { width, height } = pack, fx = quality.fx, fit = (v, max) => Math.round(Math.max(0, Math.min(max, v)));
   const cam = { x: fit(heli.x + look.x - 240, width - SW), y: fit(heli.y + look.y - 122, height - SH) }, t = session.target; // the demo flies in the space beside the menu
   world.palette(fx.glints ? ms : 0, 0); world.ground(screen, cam, SH); if (fx.traffic) world.traffic(screen, cam, 1 / 60); if (fx.clouds) world.cloudShadows(screen, cam, ms);
-  for (const i of session.items) if (i.status === 'found') { world.flag(screen, cam, i, true); world.name(screen, cam, i, C.white); }
+  for (const i of session.items) if (i.status === 'found') world.flag(screen, cam, i, true);
+  world.names(screen, cam, (p) => known.has(p.id));
   const g = session.glow(heli); if (g > 0) world.glow(screen, cam, t, 0.35 + g * 0.65, ms);
   drawDust(cam); world.helicopter(screen, cam, heli, fleet); drawConfetti(cam); if (fx.clouds) world.cloudTops(screen, cam, ms);
   screen.shadeRect(0, 0, SW, 64, C.shadow, 0.38); screen.shadeRect(6, 80, 158, 92, C.shadow, 0.72); screen.shadeRect(0, 176, SW, 24, C.shadow, 0.72);
@@ -395,7 +398,8 @@ function drawResults() {
 }
 function drawExplore(dt) {
   const cam = drawScene(dt);
-  world.sights(screen, cam, heli, true); for (const t of results()) { world.flag(screen, cam, t, t.status === 'found'); if (!(t.id in pack.landmarks)) world.name(screen, cam, t, t.status === 'found' ? C.white : hex('#ffa898')); }
+  const missed = new Set(); for (const t of results()) { world.flag(screen, cam, t, t.status === 'found'); known.add(t.id); if (t.status !== 'found' && !(t.id in pack.landmarks)) missed.add(t); }
+  world.names(screen, cam, (p) => (p.landmark || known.has(p.id)) && ![...missed].some((t) => t.id === p.id)); for (const t of missed) world.name(screen, cam, t, hex('#ffa898'));
   world.helicopter(screen, cam, heli, fleet); instruments(); warning(cam);
   screen.panel(0, VIEW_H, SW, SH - VIEW_H, C.panel, C.panelHi, C.panelLo); screen.rect(2, VIEW_H + 2, 24, 22, C.panelLo); radar(3, VIEW_H + 2);
   screen.text('big', 'EXPLORE THE ANSWERS', 34, VIEW_H + 5, C.gold); screen.text('small', 'GREEN FLAG: FOUND   RED FLAG: MISSED   ENTER: BACK', 34, VIEW_H + 16, C.pale);
@@ -414,7 +418,7 @@ function frame(gap) {
   screen.present();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') { paused = true; pauseRow = 0; engine(0, 0); } });
-window.geocopter = { get heli() { return heli; }, get session() { return session; }, get state() { return state; }, get stage() { return stage; }, get rider() { return rider; }, quality, step: frame }; // for debugging and tests
+window.geocopter = { get heli() { return heli; }, get session() { return session; }, get state() { return state; }, get stage() { return stage; }, get rider() { return rider; }, get known() { return known; }, quality, step: frame }; // for debugging and tests
 requestAnimationFrame(tick);
 (async () => {
   try { packs = globalThis.MAP_PACKS ? Object.keys(globalThis.MAP_PACKS) : await (await fetch('packs/index.json')).json(); await usePack(0); }
