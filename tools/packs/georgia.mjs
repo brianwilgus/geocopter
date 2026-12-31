@@ -43,6 +43,7 @@ export default {
     [-84.3850, 33.7840, 4], [-84.3700, 33.8460, 4], [-84.3560, 33.9200, 3],
     [-84.5490, 33.9530, 2], [-84.2960, 33.7750, 2],
   ],
+  // Every map has as many landmarks as towns (the build checks). Entries without an id are only scenery.
   landmarks: [
     { kind: 'airport', at: [-84.4280, 33.6370] },
     { id: 'stonemountain', name: 'STONE MOUNTAIN', kind: 'stonemountain', at: [-84.1455, 33.8060] },
@@ -66,6 +67,9 @@ export default {
     { id: 'helen', name: 'HELEN', kind: 'alpine', at: [-83.7276, 34.7015] },
     { id: 'plains', name: 'PLAINS', kind: 'peanut', at: [-84.3927, 32.0341] },
     { id: 'rockcity', name: 'ROCK CITY', kind: 'barn', at: [-85.3500, 34.9739] },
+    { id: 'dahlonega', name: 'DAHLONEGA', kind: 'courthouse', at: [-83.9850, 34.5325] },
+    { id: 'sapelo', name: 'SAPELO ISLAND', kind: 'stripes', at: [-81.2850, 31.3914] },
+    { id: 'titan', name: 'TITAN MISSILE', kind: 'missile', at: [-83.7527, 31.9607] },
   ],
 
   // Named water to label. Rivers match the start of the USGS name.

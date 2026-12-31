@@ -7,7 +7,7 @@ import { PassengerSession, FARES, tripTime } from '../src/passenger.js';
 import { steer } from '../src/flight.js';
 import { mapFrame } from '../src/projection.js';
 import { Quality, LEVELS } from '../src/quality.js';
-import { FONT } from '../src/font.js';
+import { FONT, textWidth } from '../src/font.js';
 import { findGround, randomStart, patch } from '../src/ground.js';
 
 const load = (id) => { const p = JSON.parse(readFileSync(`packs/${id}.json`)); const raw = inflateRawSync(readFileSync(`packs/${id}.bin`)); return { ...p, map: raw.subarray(0, p.width * p.height), raw }; };
@@ -44,7 +44,13 @@ for (const p of packs) {
   });
   test(`${p.id}: cities are inside the border and catch areas never overlap`, () => {
     const ts = Object.values(p.targets); assert.equal(borderCheck(p.outline, p.start.x, p.start.y).outside, 0);
-    for (const t of ts) { assert.ok(borderCheck(p.outline, t.x, t.y).outside < RULES.edgeGrace, t.name); for (const u of ts) if (u !== t) assert.ok(Math.hypot(t.x - u.x, t.y - u.y) > t.r + u.r + RULES.glow, `${t.name}/${u.name}`); }
+    for (const t of ts) { assert.ok(borderCheck(p.outline, t.x, t.y).outside < RULES.edgeGrace, t.name); for (const u of ts) if (u !== t) { const d = Math.hypot(t.x - u.x, t.y - u.y); assert.ok(d > t.r + u.r && d > t.r + RULES.glow, `${t.name}/${u.name}`); } }
+  });
+  test(`${p.id}: has as many landmarks as cities`, () => { assert.equal(Object.keys(p.landmarks).length, Object.keys(p.targets).length); });
+  test(`${p.id}: names never cover each other, and show up before you arrive`, () => {
+    const places = [...Object.values(p.targets), ...Object.values(p.landmarks)], box = (n, x, y) => { const w = textWidth(FONT.small, n), l = x - (w >> 1); return [l, y, l + w, y + 5]; };
+    const boxes = [...places.map((t) => [t.name, box(t.name, t.x + t.tag[0], t.y + t.tag[1])]), ...p.water.map((w) => [w.text, box(w.text, w.x, w.y - 2)])];
+    places.forEach((t, i) => { assert.ok(t.r < RULES.reveal, t.name); for (const [name, b] of boxes.slice(i + 1)) { const a = boxes[i][1]; assert.ok(a[0] >= b[2] || a[2] <= b[0] || a[1] >= b[3] || a[3] <= b[1], `${t.name}/${name}`); } });
   });
 }
 test('Georgia distances match reality (straight-line km)', () => {

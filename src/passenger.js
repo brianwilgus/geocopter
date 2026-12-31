@@ -4,7 +4,7 @@ import { findGround } from './ground.js';
 
 export const FARES = {
   minTrip: 130,     // map pixels; no trivially short hops
-  catch: 14,        // how close to a waiting passenger counts as reaching them
+  catch: 19,        // how close to a waiting passenger counts as reaching them
   steering: 1.09,   // arrow keys steer in 8 directions, so the shortest path can be 8% longer
   spare: 3,         // seconds always left over after a direct flight
   memory: 6,        // places not repeated within this many stops

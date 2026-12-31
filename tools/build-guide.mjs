@@ -41,7 +41,7 @@ const row = (id, t, extra = '') => {
 const cities = Object.entries(pack.targets).filter(([id]) => !(id in pack.landmarks)), sights = Object.entries(pack.landmarks);
 const level = (id) => pack.sets.find((s) => s.targets.includes(id)).name, title = (s) => s[0] + s.slice(1).toLowerCase();
 for (const [id, t] of cities) place(id, t, hex('#ffffff'));
-for (const [id, t] of sights) place(id, { ...t, y: t.y + 7 }, hex('#ffe07a'));
+for (const [id, t] of sights) place(id, t, hex('#ffe07a'));
 const table = (kind, rows) => `| On the map | ${kind} | What makes it special |\n| --- | --- | --- |\n${rows.join('\n')}`;
 const text = `## Picture guide to ${title(pack.name)}
 

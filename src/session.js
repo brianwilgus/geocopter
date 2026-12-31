@@ -1,7 +1,8 @@
 // Rules of one round, free of drawing and input so they can be tested alone.
 export const RULES = {
   speed: 118,       // helicopter top speed, map pixels per second
-  glow: 34,         // how far outside a target's catch radius it starts to glow
+  glow: 54,         // how far outside a target's catch radius it starts to glow
+  reveal: 44,       // how close you fly to any city or landmark for its name to appear, and stay
   brief: 1.6,       // seconds to read the new destination before the clock starts
   verdict: 1.9,     // seconds the found/missed banner stays up
   edgeGrace: 7,     // how far past the border before the warning

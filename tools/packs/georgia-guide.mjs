@@ -46,4 +46,7 @@ export default {
   helen: ['Helen', 'A fading mountain logging town that gave itself a makeover in the late 1960s and became a Bavarian village. It now throws an Oktoberfest that lasts for weeks.'],
   plains: ['Plains', 'The tiny hometown of President Jimmy Carter, who was a peanut farmer. A 13-foot smiling peanut still greets visitors.'],
   rockcity: ['Rock City', 'A maze of giant rocks and gardens on Lookout Mountain. It became famous when Clark Byers painted "See Rock City" on some 900 barns across 19 states.'],
+  dahlonega: ['Dahlonega', 'Gold turned up in these hills in 1828 and set off one of the first gold rushes in the country. The 1836 courthouse on the square is now a gold museum, and its bricks have flecks of gold in them.'],
+  sapelo: ['Sapelo Island', 'A wild barrier island you reach by ferry, with a candy-striped lighthouse that dates from 1820. Descendants of enslaved West Africans keep Gullah Geechee traditions alive here in the community of Hog Hammock.'],
+  titan: ['Titan Missile', 'Yes, that is a real Cold War missile standing beside Interstate 75 in Cordele. The local Rotary Club helped bring the unarmed rocket to town in 1969, and at almost 100 feet tall it has been startling drivers ever since.'],
 };

@@ -7,10 +7,13 @@ import { decodePNG, encodePNG } from './lib/png.mjs';
 import { readShapes, albers, fillMask, inRings, blur, simplify } from './lib/geo.mjs';
 import { drawMap } from './lib/draw.mjs';
 import { ICONS } from './lib/icons.mjs';
+import { FONT, textWidth } from '../src/font.js';
 import { mapFrame } from '../src/projection.js';
 
 const id = process.argv[2] ?? 'georgia', fresh = process.argv.includes('--fresh');
 const pack = (await import(`./packs/${id}.mjs`)).default;
+const marks = pack.landmarks.filter((l) => l.id).length, cities = Object.keys(pack.towns).length;
+if (marks !== cities) throw new Error(`${id} has ${cities} cities but ${marks} landmarks. Every map needs the same number of each.`);
 const raw = join('data', 'raw', id), work = join('data', 'work', id);
 mkdirSync(work, { recursive: true });
 const t0 = Date.now(), log = (m) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s  ${m}`);
@@ -104,10 +107,11 @@ const art = drawMap({
 log('map drawn');
 
 // ---- Labels ------------------------------------------------------------------
+const names = []; // boxes taken up by place names
 /** Greedily picks well-spaced points that sit inside the region. */
 function spaced(pts, gap, avoid = [], clear = 0, clearX = clear) {
   const out = [];
-  for (const [x, y] of pts) {
+  for (const [x, y] of pts.filter(([x, y]) => !names.some((n) => hits(n, [x - 9, y - 7, x + 9, y + 7])))) { // never under a place name
     const X = Math.round(x), Y = Math.round(y);
     if (X < 0 || Y < 0 || X >= W || Y >= H || !mask[Y * W + X]) continue;
     if (out.some((o) => Math.hypot(o[0] - X, o[1] - Y) < gap) || avoid.some((o) => Math.hypot((o[0] - X) / clearX, (o[1] - Y) / clear) < 1)) continue;
@@ -116,10 +120,27 @@ function spaced(pts, gap, avoid = [], clear = 0, clearX = clear) {
   return out;
 }
 const group = (list, key) => { const m = new Map(); for (const l of list) { const k = key(l); if (k) m.set(k, (m.get(k) ?? []).concat(l.pts)); } return m; };
-const sights = Object.fromEntries(pack.landmarks.filter((l) => l.id).map((l) => { if (!ICONS[l.kind]) throw new Error(`no icon for ${l.kind}`); const [x, y] = toPx(l.at).map(Math.round); return [l.id, { name: l.name, x, y, r: 12, lon: l.at[0], lat: l.at[1] }]; }));
+const sights = Object.fromEntries(pack.landmarks.filter((l) => l.id).map((l) => { if (!ICONS[l.kind]) throw new Error(`no icon for ${l.kind}`); const [x, y] = toPx(l.at).map(Math.round); return [l.id, { name: l.name, x, y, r: 18, lon: l.at[0], lat: l.at[1] }]; }));
 const townPts = [...towns, ...Object.values(sights)].map((t) => [t.x, t.y]), shields = [], water = [];
 for (const [text, lon, lat] of pack.waterLabels) { const [x, y] = toPx([lon, lat]); water.push({ text, x: Math.round(x), y: Math.round(y) }); }
 const fixed = water.map((w) => [w.x, w.y]);
+
+// Where each place's name goes: just below it, or the nearest spot that is clear of other names and icons.
+const nameBox = (text, x, y) => { const w = textWidth(FONT.small, text), l = x - (w >> 1); return [l - 2, y - 2, l + w + 2, y + 7]; };
+const hits = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+const iconBox = (l) => { const rows = ICONS[l.kind].trim().split('\n'), w = Math.max(...rows.map((r) => r.length)) >> 1, h = rows.length >> 1; return [-w, -h, w, h]; };
+const spots = [
+  ...towns.map((t) => ({ t, below: 5, body: [-7, -7, 7, 4] })),
+  ...pack.landmarks.filter((l) => l.id).map((l) => ({ t: sights[l.id], below: 12, body: iconBox(l) })),
+].map((s) => ({ ...s, box: [s.t.x + s.body[0], s.t.y + s.body[1], s.t.x + s.body[2], s.t.y + s.body[3]] }));
+const taken = water.map((w) => nameBox(w.text, w.x, w.y - 2));
+for (const s of spots) {
+  const tries = []; for (const dy of [s.below, s.below + 7, s.body[1] - 8, s.body[1] - 15]) for (let dx = -48; dx <= 48; dx += 4) tries.push([dx, dy]);
+  const cost = ([dx, dy]) => { const b = nameBox(s.t.name, s.t.x + dx, s.t.y + dy); return Math.abs(dx) + Math.abs(dy - s.below) + 1000 * taken.filter((q) => hits(b, q)).length + 60 * spots.filter((q) => q !== s && hits(b, q.box)).length; };
+  s.t.tag = tries.reduce((a, c) => (cost(c) < cost(a) ? c : a)); taken.push(nameBox(s.t.name, s.t.x + s.t.tag[0], s.t.y + s.t.tag[1]));
+  if (cost(s.t.tag) >= 2000) console.warn(`no clear spot for the name ${s.t.name}`); // counts itself once
+}
+names.push(...taken.slice(water.length));
 const num = (l, re) => l.name.match(re)?.[1];
 for (const [n, pts] of group(roads.filter((r) => r.kind === 'I'), (l) => num(l, /^I-\s*(\d+)$/)))
   for (const [x, y] of spaced(pts, n.length > 2 ? 110 : 150, [...townPts, ...fixed, ...shields.map((s) => [s.x, s.y])], 24)) shields.push({ kind: 'I', n, x, y });
@@ -160,7 +181,7 @@ writeFileSync(join(out, `${id}.json`), JSON.stringify({
   id, name: pack.name, regionNoun: pack.regionNoun, width: W, height: H, start: { x: sx, y: sy }, metersPerPixel: mpp,
   projection: pack.projection, originX: ox, originY: oy, landmarks: sights, grid: { step: GRID_STEP, lines: grid2 },
   palette: art.palette, cycles: art.cycles, terrain: art.terrain, overview: art.overviewInfo,
-  targets: Object.fromEntries(towns.map((t) => [t.id, { name: t.name, x: t.x, y: t.y, r: 9 + t.size * 1.6, lon: pack.towns[t.id][1], lat: pack.towns[t.id][2] }])),
+  targets: Object.fromEntries(towns.map((t) => [t.id, { name: t.name, x: t.x, y: t.y, r: 14 + t.size * 1.6, tag: t.tag, lon: pack.towns[t.id][1], lat: pack.towns[t.id][2] }])),
   sets, shields, water, outline, lanes,
 }));
 writeFileSync(join(out, `${id}.bin`), deflateRawSync(Buffer.concat([art.map, art.overview]), { level: 9 }));
