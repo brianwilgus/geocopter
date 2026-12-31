@@ -7,7 +7,7 @@ import { Hangar, clock } from './hangar.js';
 import { createGarage } from './garage.js';
 import { Logbook, today } from './logbook.js';
 import { createPages } from './pages.js';
-import { Session, RULES, borderCheck, shuffled } from './session.js';
+import { Session, RULES, borderCheck, rubberBand, holdBack, shuffled } from './session.js';
 import { PassengerSession } from './passenger.js';
 import { steer, turn } from './flight.js';
 import { mapFrame, latText, lonText } from './projection.js';
@@ -83,7 +83,9 @@ function startGame(kind, set) {
 }
 /** Puts the next passenger on the ground where they are waiting. */
 function hail() { session.who = Math.floor(Math.random() * 6); rider = { x: session.goal.x, y: session.goal.y, who: session.who, pose: 'wave', waiting: true }; }
-function land() { stage = 'landing'; stageTime = 0; heli.downAt = undefined; spot = heli.craft.machine.floats && patch(pack, heli.x, heli.y).wet === 1 ? { x: heli.x, y: heli.y, wet: true } : findGround(pack, heli.x, heli.y); }
+function land() { stage = 'landing'; stageTime = 0; heli.downAt = undefined; spot = heli.craft.machine.floats && patch(pack, heli.x, heli.y).wet === 1 ? { x: heli.x, y: heli.y, wet: true } : homeGround(); }
+/** A landing spot, looked for from the border when the helicopter is outside it. */
+function homeGround() { const b = borderCheck(pack.outline, heli.x, heli.y), from = b.outside ? b : heli; return findGround(pack, from.x, from.y); }
 /** Touch down beside a waiting passenger, or where they asked to go. */
 function pullOver() {
   const { stand, job } = session.target; stage = 'stop'; stageTime = 0; heli.downAt = undefined;
@@ -142,10 +144,7 @@ function fly(dt, dir) {
   if (state === 'play') { book.totals.seconds += dt; book.totals.miles += (Math.hypot(heli.vx, heli.vy) * dt * pack.metersPerPixel) / 1609; }
   if (site && !site.found && state === 'play' && Math.hypot(site.x - heli.x, site.y - heli.y) < RULES.reveal) { site.found = ms; sfx.visitor(); rewards.push(...hangar.foundWreck()); writeDown('wreck', 'UNEXPLAINED', { x: site.x, y: site.y }); }
   if (state === 'play' && Math.random() < dt * 3 * strange()) sfx.static();
-  edge = borderCheck(pack.outline, heli.x, heli.y);
-  if (edge.outside > RULES.edgeLimit) { // the wind won't let you go any further
-    const k2 = RULES.edgeLimit / edge.outside; heli.x = edge.x + (heli.x - edge.x) * k2; heli.y = edge.y + (heli.y - edge.y) * k2;
-  }
+  holdBack(heli, pack.band ??= rubberBand(pack.outline)); edge = borderCheck(pack.outline, heli.x, heli.y);
   const away = edge.outside > RULES.edgeGrace;
   grey = Math.max(0, Math.min(1, grey + (away ? dt : -dt) * 3));
   if (away && state !== 'title' && ms - warned > 900) { sfx.warn(); warned = ms; }

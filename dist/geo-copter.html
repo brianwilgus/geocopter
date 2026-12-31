@@ -184,7 +184,7 @@ const RULES = {
   brief: 1.6,       // seconds to read the new destination before the clock starts
   verdict: 1.9,     // seconds the found/missed banner stays up
   edgeGrace: 7,     // how far past the border before the warning
-  edgeLimit: 62,    // furthest the helicopter can stray
+  edgeLimit: 62,    // furthest the helicopter can stray, measured from the rubber band around the region
 };
 
 function shuffled(list, rng = Math.random) {
@@ -251,6 +251,22 @@ function borderCheck(rings, x, y) {
     if (d < best) { best = d; bx = px; by = py; }
   }
   return { outside: inside ? 0 : Math.sqrt(best), x: bx, y: by };
+}
+
+/** The border with its bays bridged, as if a rubber band were stretched round it. */
+function rubberBand(rings) {
+  const pts = rings.flat().sort((a, b) => a[0] - b[0] || a[1] - b[1]), side = (list) => {
+    const h = [];
+    for (const q of list) { while (h.length > 1) { const o = h[h.length - 2], a = h[h.length - 1]; if ((a[0] - o[0]) * (q[1] - o[1]) - (a[1] - o[1]) * (q[0] - o[0]) > 0) break; h.pop(); } h.push(q); }
+    return h.slice(0, -1);
+  };
+  const ring = [...side(pts), ...side([...pts].reverse())]; return [...ring, ring[0]];
+}
+/** The wind that stops the helicopter straying too far. The band has no bays to get caught in, so pushing against it slides you along. */
+function holdBack(h, band) {
+  const b = borderCheck([band], h.x, h.y); if (b.outside <= RULES.edgeLimit) return false;
+  const nx = (h.x - b.x) / b.outside, ny = (h.y - b.y) / b.outside, out = Math.max(0, h.vx * nx + h.vy * ny);
+  h.x = b.x + nx * RULES.edgeLimit; h.y = b.y + ny * RULES.edgeLimit; h.vx -= nx * out; h.vy -= ny * out; return true;
 }
 
 // How the helicopter moves, shared by the game and the tests that prove every trip is possible.
@@ -1392,7 +1408,9 @@ function startGame(kind, set) {
 }
 /** Puts the next passenger on the ground where they are waiting. */
 function hail() { session.who = Math.floor(Math.random() * 6); rider = { x: session.goal.x, y: session.goal.y, who: session.who, pose: 'wave', waiting: true }; }
-function land() { stage = 'landing'; stageTime = 0; heli.downAt = undefined; spot = heli.craft.machine.floats && patch(pack, heli.x, heli.y).wet === 1 ? { x: heli.x, y: heli.y, wet: true } : findGround(pack, heli.x, heli.y); }
+function land() { stage = 'landing'; stageTime = 0; heli.downAt = undefined; spot = heli.craft.machine.floats && patch(pack, heli.x, heli.y).wet === 1 ? { x: heli.x, y: heli.y, wet: true } : homeGround(); }
+/** A landing spot, looked for from the border when the helicopter is outside it. */
+function homeGround() { const b = borderCheck(pack.outline, heli.x, heli.y), from = b.outside ? b : heli; return findGround(pack, from.x, from.y); }
 /** Touch down beside a waiting passenger, or where they asked to go. */
 function pullOver() {
   const { stand, job } = session.target; stage = 'stop'; stageTime = 0; heli.downAt = undefined;
@@ -1451,10 +1469,7 @@ function fly(dt, dir) {
   if (state === 'play') { book.totals.seconds += dt; book.totals.miles += (Math.hypot(heli.vx, heli.vy) * dt * pack.metersPerPixel) / 1609; }
   if (site && !site.found && state === 'play' && Math.hypot(site.x - heli.x, site.y - heli.y) < RULES.reveal) { site.found = ms; sfx.visitor(); rewards.push(...hangar.foundWreck()); writeDown('wreck', 'UNEXPLAINED', { x: site.x, y: site.y }); }
   if (state === 'play' && Math.random() < dt * 3 * strange()) sfx.static();
-  edge = borderCheck(pack.outline, heli.x, heli.y);
-  if (edge.outside > RULES.edgeLimit) { // the wind won't let you go any further
-    const k2 = RULES.edgeLimit / edge.outside; heli.x = edge.x + (heli.x - edge.x) * k2; heli.y = edge.y + (heli.y - edge.y) * k2;
-  }
+  holdBack(heli, pack.band ??= rubberBand(pack.outline)); edge = borderCheck(pack.outline, heli.x, heli.y);
   const away = edge.outside > RULES.edgeGrace;
   grey = Math.max(0, Math.min(1, grey + (away ? dt : -dt) * 3));
   if (away && state !== 'title' && ms - warned > 900) { sfx.warn(); warned = ms; }

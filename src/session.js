@@ -6,7 +6,7 @@ export const RULES = {
   brief: 1.6,       // seconds to read the new destination before the clock starts
   verdict: 1.9,     // seconds the found/missed banner stays up
   edgeGrace: 7,     // how far past the border before the warning
-  edgeLimit: 62,    // furthest the helicopter can stray
+  edgeLimit: 62,    // furthest the helicopter can stray, measured from the rubber band around the region
 };
 
 export function shuffled(list, rng = Math.random) {
@@ -73,4 +73,20 @@ export function borderCheck(rings, x, y) {
     if (d < best) { best = d; bx = px; by = py; }
   }
   return { outside: inside ? 0 : Math.sqrt(best), x: bx, y: by };
+}
+
+/** The border with its bays bridged, as if a rubber band were stretched round it. */
+export function rubberBand(rings) {
+  const pts = rings.flat().sort((a, b) => a[0] - b[0] || a[1] - b[1]), side = (list) => {
+    const h = [];
+    for (const q of list) { while (h.length > 1) { const o = h[h.length - 2], a = h[h.length - 1]; if ((a[0] - o[0]) * (q[1] - o[1]) - (a[1] - o[1]) * (q[0] - o[0]) > 0) break; h.pop(); } h.push(q); }
+    return h.slice(0, -1);
+  };
+  const ring = [...side(pts), ...side([...pts].reverse())]; return [...ring, ring[0]];
+}
+/** The wind that stops the helicopter straying too far. The band has no bays to get caught in, so pushing against it slides you along. */
+export function holdBack(h, band) {
+  const b = borderCheck([band], h.x, h.y); if (b.outside <= RULES.edgeLimit) return false;
+  const nx = (h.x - b.x) / b.outside, ny = (h.y - b.y) / b.outside, out = Math.max(0, h.vx * nx + h.vy * ny);
+  h.x = b.x + nx * RULES.edgeLimit; h.y = b.y + ny * RULES.edgeLimit; h.vx -= nx * out; h.vy -= ny * out; return true;
 }

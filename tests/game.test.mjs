@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
-import { Session, RULES, borderCheck } from '../src/session.js';
+import { Session, RULES, borderCheck, rubberBand, holdBack } from '../src/session.js';
 import { PassengerSession, FARES, tripTime } from '../src/passenger.js';
 import { steer } from '../src/flight.js';
 import { mapFrame } from '../src/projection.js';
@@ -61,6 +61,31 @@ test('Georgia distances match reality (straight-line km)', () => {
 });
 test('border check gives the distance and way back', () => {
   const sq = [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]]; assert.equal(borderCheck(sq, 5, 5).outside, 0); assert.deepEqual(borderCheck(sq, 14, 5), { outside: 4, x: 10, y: 5 });
+});
+const EIGHT = [...Array(8)].map((_, i) => ({ x: Math.cos((i * Math.PI) / 4), y: Math.sin((i * Math.PI) / 4) }));
+test('the border wind never pins you: a held direction carries you as far that way as the region goes', () => {
+  for (const p of packs) {
+    const band = rubberBand(p.outline), pts = p.outline.flat();
+    for (const d of EIGHT) {
+      const end = Math.max(...pts.map(([x, y]) => x * d.x + y * d.y));
+      for (let n = 0; n < pts.length; n += 90) {
+        const h = { x: pts[n][0], y: pts[n][1], vx: 0, vy: 0, angle: 0 }; let far = 0;
+        for (let t = 0; t < 120 && h.x * d.x + h.y * d.y < end; t += 1 / 20) { steer(h, d, 1 / 20); holdBack(h, band); far = Math.max(far, borderCheck([band], h.x, h.y).outside); }
+        assert.ok(h.x * d.x + h.y * d.y >= end, `${p.id}: stuck at ${Math.round(h.x)},${Math.round(h.y)} from ${pts[n]}`); assert.ok(far <= RULES.edgeLimit + 0.01);
+      }
+    }
+  }
+});
+test('the border wind never keeps you from a place, wherever you have drifted', () => {
+  const band = rubberBand(ga.outline), places = Object.values({ ...ga.targets, ...ga.landmarks });
+  for (const [ax, ay] of band) for (const d of EIGHT) {
+    const from = { x: ax + d.x * 200, y: ay + d.y * 200, vx: 0, vy: 0 }; holdBack(from, band); assert.ok(from.x > 0 && from.y > 0 && from.x < ga.width && from.y < ga.height, 'still on the map');
+    for (const t of places) {
+      const h = { ...from, angle: 0 }; let s = 0;
+      for (; Math.hypot(t.x - h.x, t.y - h.y) > 19 && s < 40; s += 1 / 20) { const a = (Math.round(Math.atan2(t.y - h.y, t.x - h.x) / (Math.PI / 4)) * Math.PI) / 4; steer(h, { x: Math.cos(a), y: Math.sin(a) }, 1 / 20); holdBack(h, band); }
+      assert.ok(s < 40, `${t.name} from ${Math.round(from.x)},${Math.round(from.y)}`);
+    }
+  }
 });
 test('graphics step down when slow, and come back if that did not help', () => {
   const feed = (q, ms, sec) => { for (let t = 0; t < sec * 1000; t += ms(q)) q.frame(ms(q)); };
