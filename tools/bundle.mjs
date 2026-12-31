@@ -1,6 +1,6 @@
 // Packs the game and every map into one HTML file that runs by double-clicking it.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-const order = ['font', 'screen', 'sprites', 'projection', 'session', 'flight', 'ground', 'passenger', 'copters', 'hangar', 'logbook', 'audio', 'input', 'quality', 'world', 'garage', 'pages', 'main'];
+const order = ['font', 'screen', 'sprites', 'projection', 'session', 'flight', 'ground', 'passenger', 'copters', 'hangar', 'logbook', 'sky', 'audio', 'input', 'quality', 'world', 'garage', 'pages', 'main'];
 const code = order.map((f) => readFileSync(`src/${f}.js`, 'utf8').replace(/^import .*;$/gm, '').replace(/^export /gm, '')).join('\n');
 new Function(`return async () => {${code}}`); // fails here if two files declare the same name
 const packs = JSON.parse(readFileSync('packs/index.json')).map((id) =>

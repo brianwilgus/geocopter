@@ -44,7 +44,7 @@ test('passengers and free fly work by touch', () => {
   turn(UPRIGHT); const [w, h] = size(), row = (i) => h - 182 + 8 + i * 21 + 3, quit = () => { touchAt(12, 12); touchAt(w >> 1, Math.round((h - 36) * 0.62) - 8 + 42 + 3); assert.equal(g.state, 'title'); };
   touchAt(60, row(1)); assert.equal(g.session.kind, 'passenger'); assert.ok(chase(() => g.session.delivered === 1, 120)); quit();
   touchAt(60, row(2)); assert.ok(g.session.practice); assert.ok(flyUntil(() => g.stage === 'fly', 10)); const first = g.session.target.id; touchAt(w - 20, h - 20); assert.notEqual(g.session.target.id, first); quit();
-  touchAt(...g.rowAt('SETTINGS')); step(); touchAt(w >> 1, ((h - 162) >> 1) + 1 + 28 + 6 * 17); touchAt(60, row(0)); assert.equal(g.state, 'play', 'settings opened and closed');
+  touchAt(...g.rowAt('SETTINGS')); step(); touchAt(w >> 1, ((h - 179) >> 1) + 1 + 28 + 7 * 17); touchAt(60, row(0)); assert.equal(g.state, 'play', 'settings opened and closed');
 });
 test('the garage works by touch, both ways up', () => {
   for (const phone of [UPRIGHT, SIDEWAYS]) {

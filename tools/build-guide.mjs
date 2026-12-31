@@ -28,6 +28,9 @@ quit(); tap('ArrowDown'); tap('Enter'); must(flyUntil(() => g.stage === 'fly', 1
 quit(); tap('ArrowDown'); tap('Enter'); must(g.state === 'garage', 'garage'); step(15); shot('garage'); tap('Escape');
 tap('ArrowDown'); tap('Enter'); must(g.state === 'logbook', 'logbook'); for (const id of ['atlanta', 'macon', 'savannah', 'athens', 'helen', 'okefenokee', 'tybee', 'uga', 'plains']) { g.book.see(id, 'ranger', '2026-12-31'); g.book.read(id); } while (g.pages.shown.id !== 'bigchicken') tap('ArrowRight'); g.book.see('bigchicken', 'bumblebee', '2026-12-31'); step(3); shot('logbook'); tap('Escape');
 
+tap('ArrowUp'); tap('ArrowUp'); tap('Enter'); must(flyUntil(() => g.stage === 'fly', 10) && g.session.practice, 'free fly at night'); tap('Tab'); g.known.add('atlanta');
+for (const [name, id, x, y, angle] of [['sunset', 'sunset', 1440, 1235, 0.9], ['night', 'lights', 560, 655, -0.75]]) { g.sky.id = id; for (let i = 0; i < 260; i++) { Object.assign(g.heli, { x, y, vx: 0, vy: 0, angle }); step(); } shot(name); }
+
 // One picture per place
 const pack = await loadPack('georgia'), world = new World(pack), screen = new Screen(canvas), clamp = (v, max) => Math.max(0, Math.min(max, v));
 function place(id, t, color) {

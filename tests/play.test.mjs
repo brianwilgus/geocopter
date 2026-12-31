@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { borderCheck } from '../src/session.js';
-import { boot, flyUntil, saved, send, step, tap } from '../tools/lib/headless.mjs';
+import { boot, flyUntil, picture, saved, send, step, tap } from '../tools/lib/headless.mjs';
 
 let seed = 7; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; }; // the same flights every time
 const g = await boot();
@@ -42,7 +42,7 @@ test('names appear on a flyover of any city or landmark, stay, and reset on the 
 test('free fly: skip a city, pause, change a setting, and quit', () => {
   tap('ArrowDown'); tap('Enter'); assert.ok(g.session.practice); assert.ok(flyUntil(() => g.stage === 'fly', 10));
   const first = g.session.target.id; tap('Enter'); assert.notEqual(g.session.target.id, first);
-  tap('Escape'); tap('ArrowDown'); tap('Enter'); tap('ArrowRight'); assert.equal(saved.get('fx:clouds'), 'on'); tap('Escape'); tap('ArrowDown'); tap('Enter'); assert.equal(g.state, 'title');
+  tap('Escape'); tap('ArrowDown'); tap('Enter'); tap('ArrowRight'); assert.equal(saved.get('sky'), 'day'); assert.equal(g.sky.light.key, 'day'); tap('ArrowLeft'); assert.equal(saved.get('sky'), 'full'); tap('ArrowDown'); tap('ArrowRight'); assert.equal(saved.get('fx:clouds'), 'on'); tap('Escape'); tap('ArrowDown'); tap('Enter'); assert.equal(g.state, 'title');
 });
 test('garage: browse by keyboard, fly what you own, and nothing else', () => {
   pick('GARAGE'); const find = (id) => { for (let n = 0; n < 12 && g.garage.shown.id !== id; n++) tap('ArrowRight'); assert.equal(g.garage.shown.id, id); };
@@ -68,6 +68,15 @@ test('a flight that ends outside the state lands back inside it', () => {
   pick('FIND CITIES'); assert.ok(flyUntil(() => g.stage === 'fly' && g.session.phase === 'fly', 20));
   const out = { x: 1100, y: 330 }; for (const t of g.session.items) Object.assign(t, out); Object.assign(g.heli, { ...out, vx: 0, vy: 0 }); assert.ok(borderCheck(outline, out.x, out.y).outside > 62);
   assert.ok(flyUntil(() => g.state === 'results', 200)); assert.ok(borderCheck(outline, g.heli.x, g.heli.y).outside < 5, `landed at ${g.heli.x},${g.heli.y}`); welcome(); tap('Escape'); assert.equal(g.state, 'title');
+});
+test('a full day passes in one flight, and finding every city in the dark earns the goggles', () => {
+  const fly = (each) => { pick('FIND CITIES'); assert.equal(g.sky.hour, 10); assert.ok(flyUntil(() => { each(); return g.state === 'results'; }, 300)); assert.equal(g.session.found, g.session.items.length); };
+  const seen = new Set(); let last = 0; fly(() => { assert.ok(g.sky.hour >= last && g.sky.hour < last + 11, 'time only runs forward'); last = g.sky.hour; seen.add(g.world.light?.key ?? 'day'); });
+  for (const key of ['day', 'lights']) assert.ok(seen.has(key), key); assert.ok(g.sky.hour > 31, 'home by daylight'); assert.ok(!g.rewards.some((r) => r.goggles) && !g.sky.goggles, 'only under city lights'); welcome(); tap('Escape');
+  const sky = (id) => { while (g.sky.choice.id !== id) g.sky.change(1); };
+  sky('lights'); fly(() => { if (g.session.found === 9 && !g.sky.goggles) sky('day'); }); assert.ok(!g.sky.goggles, 'not after switching the lights on'); welcome(); tap('Escape');
+  sky('lights'); fly(() => {}); assert.ok(g.rewards[0].goggles); welcome(); tap('Escape'); assert.equal(saved.get('own:goggles'), '1');
+  sky('goggles'); step(5); const { data } = picture(); let green = 0, n = 0; for (let y = 70; y < 160; y += 3) for (let x = 200; x < 230; x += 3) { const i = (y * 320 + x) * 4; n++; if (data[i + 1] > data[i] && data[i + 1] > data[i + 2]) green++; } assert.ok(green > n * 0.7, `${green} of ${n} are green`); sky('full');
 });
 test('logbook: pages fill in on a flyover, count once per flight, and are kept', () => {
   g.book.seen = {}; pick('FREE FLY'); assert.ok(flyUntil(() => g.stage === 'fly', 10)); const { dublin, tybee } = PLACES, visit = (x, y) => { Object.assign(g.heli, { x, y, vx: 0, vy: 0 }); step(2); };

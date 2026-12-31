@@ -1,6 +1,7 @@
 // Game flow: title, flight, results and free exploration.
-import { Screen, SW, SH, HUD_H, VIEW_H, TOUCH, TALL, SAFE, hex, mix, inside } from './screen.js';
+import { Screen, SW, SH, HUD_H, VIEW_H, TOUCH, TALL, SAFE, hex, rgb, mix, inside } from './screen.js';
 import { World, loadPack } from './world.js';
+import { Sky, lightAt, TIME } from './sky.js';
 import { OUTLINE } from './sprites.js';
 import { FLEET, craft, machineById } from './copters.js';
 import { Hangar, clock } from './hangar.js';
@@ -36,7 +37,8 @@ const store = { get: (k) => { try { return Number(localStorage.getItem(k)) || 0;
 try { for (const e of EFFECTS) { const v = localStorage.getItem(`fx:${e}`); if (v === 'on' || v === 'off') quality.prefs[e] = v; } } catch { /* storage unavailable */ }
 try { showGrid = localStorage.getItem('fx:grid') !== 'off'; } catch { /* storage unavailable */ }
 const hangar = new Hangar(store), garage = createGarage({ screen, input, C, chrome, hangar, sfx });
-const book = new Logbook({ read: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, write: store.set }), scene = { get pack() { return pack; }, get pal() { return world.pal; }, palette: (...a) => world.palette(...a), wreck: (...a) => world.wreck(...a), helicopter: (...a) => world.helicopter(...a) };
+const disk = { read: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, write: store.set }, sky = new Sky(disk);
+const book = new Logbook(disk), scene = { get pack() { return pack; }, get pal() { return world.pal; }, palette: (...a) => world.palette(...a), wreck: (...a) => world.wreck(...a), helicopter: (...a) => world.helicopter(...a) };
 const pages = createPages({ screen, input, C, chrome, book, hangar, sfx, radar, chosen: () => hangar.choice, scene });
 function openBook() { cameFrom = state; state = 'logbook'; pages.open(); sfx.page(); }
 /** Writes a place in the logbook the first time it is passed on each flight. */
@@ -71,14 +73,14 @@ function startDemo() {
 }
 function flyDemo(dt) {
   if (stage !== 'fly') { if (autopilot(dt)) { if (stage === 'landing') startDemo(); else { stage = 'fly'; heli.alt = heli.power = 1; } } grey = 0; return; }
-  const t = session.target, a = Math.atan2(t.y - heli.y, t.x - heli.x) + Math.sin(ms / 1300) * 0.35, v = session.phase === 'verdict' ? 0 : 0.72;
+  sky.hour += (dt * 24) / TIME.demo; const t = session.target, a = Math.atan2(t.y - heli.y, t.x - heli.x) + Math.sin(ms / 1300) * 0.35, v = session.phase === 'verdict' ? 0 : 0.72;
   fly(dt, { x: Math.cos(a) * v, y: Math.sin(a) * v });
   const e = session.update(dt, heli); if (e === 'found') burst(t); else if (e === 'done') land();
 }
 function startGame(kind, set) {
   const passenger = kind === 'passenger'; session = passenger ? new PassengerSession(pack, set) : new Session(pack, set, { practice: kind === 'practice' });
   known = new Set(); resetHeli(randomStart(pack, (passenger ? session.pool : session.items).map((t, i) => ({ x: t.x, y: t.y, gap: i || passenger ? 45 : 150 }))));
-  session.begin(heli); state = 'play'; airtime = 0; rewards = []; visited = new Set(); note = null; book.totals.flights++; hideWreck(passenger ? session.pool : session.items); setVoice(heli.craft.machine.voice); card = 1; pinned = kind === 'practice'; paused = false; wasNear = false; if (passenger) hail();
+  session.begin(heli); sky.begin(); state = 'play'; airtime = 0; rewards = []; visited = new Set(); note = null; book.totals.flights++; hideWreck(passenger ? session.pool : session.items); setVoice(heli.craft.machine.voice); card = 1; pinned = kind === 'practice'; paused = false; wasNear = false; if (passenger) hail();
   takeOff(); sfx.select();
 }
 /** Puts the next passenger on the ground where they are waiting. */
@@ -94,7 +96,7 @@ function pullOver() {
 function finish() {
   const key = bestKey(session.kind, session.set); best = store.get(key); if (!session.practice && session.score > best) store.set(key, session.score);
   if (!session.practice) rewards.push(...hangar.record({ kind: session.kind, set: session.set.id, found: session.found, total: session.items.length, delivered: session.delivered, time: airtime, id: heli.craft.machine.id }));
-  book.save(); state = 'results'; choice = book.unread ? 2 : 1; engine(0, 0); if (rewards.length) sfx.unlock(); else sfx.end();
+  if (sky.finish(session)) rewards.unshift({ goggles: true, ...hangar.choice }); book.save(); state = 'results'; choice = book.unread ? 2 : 1; engine(0, 0); if (rewards.length) sfx.unlock(); else sfx.end();
 }
 const hum = (power, speed, bank) => engine(state === 'title' ? 0 : power, speed, bank);
 
@@ -209,7 +211,7 @@ function update(dt) {
       if (session.practice && (input.take('go') || bar) && session.skip(heli)) sfx.tick();
       else e = session.update(dt, heli);
     } else if (autopilot(dt) || (stage === 'landing' && input.take('go'))) { if (stage === 'landing') { finish(); return; } if (stage === 'stop') nextTrip(); stage = 'fly'; heli.alt = heli.power = 1; }
-    if (e === 'found') book.totals.found++;
+    sky.update(dt, session); if (e === 'found') book.totals.found++;
     if (e === 'arrived') { if (t.job === 'dropoff') { burst(t); book.totals.delivered++; } pullOver(); } else if (e === 'found') { sfx.found(); burst(t); } else if (e === 'missed') sfx.missed(); else if (e === 'done') land();
     const near = session.glow(heli) > 0; if (near && !wasNear) sfx.near(); wasNear = near;
     if (stage === 'fly' && !session.practice && session.phase === 'fly' && session.left < 5 && Math.ceil(session.left) !== lastTick) { lastTick = Math.ceil(session.left); sfx.tick(); }
@@ -236,6 +238,7 @@ function move(row, n) { const d = input.take('down') - input.take('up'); if (d) 
 /** Which centred menu row was clicked or tapped, or -1. */
 function clicked(top, height, n, cx = midX(), half = 96) { if (!input.click || Math.abs(input.click.x - cx) > half) return -1; const i = Math.floor((input.click.y - top + 3) / height); return i >= 0 && i < n ? i : -1; }
 const SETTINGS = [
+  { name: 'SKY', value: () => sky.choice.name, change: (d) => sky.change(d), note: () => sky.choice.note },
   ...[['clouds', 'CLOUDS'], ['traffic', 'ROAD TRAFFIC'], ['glints', 'WATER SHIMMER']].map(([k, name]) => ({
     name, value: () => (quality.prefs[k] === 'auto' ? `AUTO: ${quality.fx[k] ? 'ON' : 'OFF'}` : quality.prefs[k].toUpperCase()),
     change: (d) => { const o = ['auto', 'on', 'off']; quality.prefs[k] = o[(o.indexOf(quality.prefs[k]) + d + 3) % 3]; store.set(`fx:${k}`, quality.prefs[k]); },
@@ -258,7 +261,7 @@ function drawSettings() {
     const y = L.y + 28 + i * L.row, on = i === settingsRow, c = on ? C.gold : C.pale; if (on) screen.rect(L.x + 6, y - 3, 196, 11, C.panelHi);
     if (r.value) { screen.text('small', r.name, L.x + 14, y, c); screen.text('small', on || TOUCH ? `< ${r.value()} >` : r.value(), L.x + 194, y, on ? C.white : C.pale, { align: 'right' }); } else screen.text('small', r.name, mid, y, c, { align: 'center' });
   });
-  screen.text('small', 'AUTO HIDES EFFECTS ONLY IF THE GAME SLOWS DOWN', mid, L.y + L.h - 11, C.dim, { align: 'center' });
+  screen.text('small', SETTINGS[settingsRow].note?.() ?? 'AUTO HIDES EFFECTS ONLY IF THE GAME SLOWS DOWN', mid, L.y + L.h - 11, C.dim, { align: 'center' });
 }
 function burst(t) {
   const cs = [C.gold, C.green, C.white, C.orange, hex('#5cc8f0')];
@@ -266,13 +269,13 @@ function burst(t) {
 }
 
 // ---- Drawing ------------------------------------------------------------------
-function drawScene(dt) {
+function drawScene(dt, light = sky.light) {
   const cam = view(), fx = quality.fx;
-  world.palette(fx.glints ? ms : 0, grey); world.ground(screen, cam);
-  if (fx.traffic) world.traffic(screen, cam, paused ? 0 : dt);
+  world.palette(fx.glints ? ms : 0, grey, light); world.ground(screen, cam);
   if (fx.clouds) world.cloudShadows(screen, cam, ms);
+  world.beam(screen, cam, heli); if (fx.traffic) world.traffic(screen, cam, paused ? 0 : dt);
   if (showGrid) world.grid(screen, cam);
-  world.labels(screen, cam);
+  world.labels(screen, cam); if (light?.goggles) screen.goggles(0, 0, SW, VIEW_H, ms); // the helicopter and the names stay in colour, so nobody gets lost
   return cam;
 }
 function drawPlay(dt) {
@@ -294,7 +297,7 @@ function drawPlay(dt) {
   if (stage === 'stop' && stageTime > 0.7) {
     if (t.job === 'pickup') world.bubble(screen, cam, rider ?? heli, 'PLEASE TAKE ME TO', session.upcoming.name); else if (rider && rider.pose === 'wave') world.bubble(screen, cam, rider, 'THANK YOU!');
   }
-  instruments();
+  instruments(); if (sky.choice.id === 'full') sundial();
   const W = cardWidth(); if (card > 0) scorecard(SW - Math.round((W + (TALL ? (SW - W) >> 1 : 4 + SAFE.r)) * card * (2 - card)), cardTop(), W);
   const cx = card > 0.5 && !TALL ? (SAFE.l + SW - SAFE.r - W - 4) >> 1 : midX();
   if (stage === 'stop') banner(cx, t.job === 'pickup' ? `PICKED UP! +${t.points}` : `DELIVERED! +${t.points}`, t.name, C.green);
@@ -321,10 +324,20 @@ function instruments() {
   const deg = Math.round((((a * 180) / Math.PI) % 360) + 360) % 360;
   screen.text('small', `${Math.round((v / RULES.speed) * 150)} MPH`, 29 + l, y + 11, C.gold); screen.text('small', `${POINTS[Math.round(deg / 45) % 8]} ${String(deg).padStart(3, '0')}`, 29 + l, y + 19, C.white); screen.text('small', at, 29 + l, y + 27, C.pale);
 }
+/** A little picture of the sky: the sun or the moon crossing over the hills, in place of a clock. */
+function sundial() {
+  const w = 34, h = 15, x = SW - SAFE.r - w - 4, y = VIEW_H - h - 4, L = lightAt(sky.hour), high = rgb(...L.high.map(Math.round)), low = rgb(...L.low.map(Math.round)), hour = sky.hour % 24, up = hour > 6 && hour < 20, dark = 1 - Math.min(1, L.base[1] * 1.9), t = up ? (hour - 6) / 14 : ((hour + 4) % 24) / 10;
+  screen.rect(x - 2, y - 2, w + 4, h + 4, OUTLINE); screen.rect(x - 1, y - 1, w + 2, h + 2, C.dim); for (let j = 0; j < h; j++) screen.rect(x, y + j, w, 1, mix(high, low, j / (h - 1)));
+  if (dark > 0) for (const [i, j] of [[4, 3], [9, 7], [13, 2], [18, 5], [23, 2], [27, 6], [31, 3]]) screen.blend(x + i, y + j, C.white, dark * (ms % 1700 < 200 + i * 40 ? 0.5 : 0.95));
+  const cx = x + Math.round(3 + t * (w - 7)), cy = y + Math.round(13 - Math.sin(t * Math.PI) * 9.5), ball = up ? mix(hex('#ff8a3c'), hex('#ffe86a'), Math.sin(t * Math.PI)) : hex('#eef2ff'), inBox = (i, j) => i >= x && i < x + w && j >= y && j < y + h;
+  for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) { const d = Math.hypot(i, j); if (!inBox(cx + i, cy + j)) continue; if (d < 2.6) { if (up || Math.hypot(i - 1.4, j + 0.9) > 2) screen.dot(cx + i, cy + j, ball); } else if (d < 4.4) screen.blend(cx + i, cy + j, ball, up ? 0.35 : 0.15); }
+  const land = mix(hex('#0c1428'), hex('#2f7a3c'), Math.min(1, L.base[1])); for (let i = 0; i < w; i++) { const r = Math.round(2.6 + 1.3 * Math.sin(i / 4.1) + 0.8 * Math.sin(i / 1.9 + 2)); screen.rect(x + i, y + h - r, 1, r, land); }
+  if (L.bulbs > 0.2) for (const i of [7, 15, 16, 24, 28]) screen.dot(x + i, y + h - 1, C.gold);
+}
 /** Says that the logbook has a new page, for a few seconds. */
 function newPage() {
   if (!note || ms - note.at > 3200) return;
-  const s = `NEW PAGE: ${note.name}`, w = screen.width('small', s) + 19, t = Math.min(1, (ms - note.at) / 180, (3200 - ms + note.at) / 180), x = SW - SAFE.r - Math.round((w + 3) * Math.max(0, t)), y = VIEW_H - 14;
+  const s = `NEW PAGE: ${note.name}`, w = screen.width('small', s) + 19, t = Math.min(1, (ms - note.at) / 180, (3200 - ms + note.at) / 180), x = SW - SAFE.r - Math.round((w + 3) * Math.max(0, t)), y = VIEW_H - (state === 'play' && sky.choice.id === 'full' ? 35 : 14);
   screen.shadeRect(x, y, w, 12, C.shadow, 0.75); screen.rect(x + 3, y + 2, 9, 7, C.paper); screen.rect(x + 7, y + 2, 1, 7, C.paperLo); screen.rect(x + 3, y + 9, 9, 1, hex('#b0483c')); screen.text('small', s, x + 15, y + 3, C.gold);
 }
 function banner(cx, small, big, color, down = 0) {
@@ -426,12 +439,12 @@ function titleRows() {
   if (packs.length > 1) rows.push({ name: 'MAP', value: pack.name, change: (d) => void usePack(packIndex + d), note: 'CHOOSE WHERE TO FLY' });
   rows.push({ name: 'GARAGE', go: () => { state = 'garage'; garage.open(); sfx.select(); }, note: `${hangar.owned} OF ${FLEET.length} HELICOPTERS UNLOCKED`, value: null });
   rows.push({ name: 'LOGBOOK', go: openBook, note: book.unread ? `${book.unread} NEW PAGE${book.unread > 1 ? 'S' : ''} TO READ` : `${book.count} OF ${book.places.length} PLACES SEEN`, value: null, tag: book.unread ? `${book.unread} NEW` : '' });
-  rows.push({ name: 'SETTINGS', go: openSettings, note: 'EFFECTS, GRID LINES AND SOUND' }); return rows;
+  rows.push({ name: 'SETTINGS', go: openSettings, note: 'SKY, EFFECTS, GRID LINES, SOUND' }); return rows;
 }
 function drawTitle() {
   const { width, height } = pack, fx = quality.fx, fit = (v, max) => Math.round(Math.max(0, Math.min(max, v)));
   const L = titleLayout(), cam = { x: fit(heli.x + look.x - L.freeX + (TALL ? 0 : 2), width - SW), y: fit(heli.y + look.y - L.freeY, height - SH) }, t = session.target; // the demo flies in the space beside the menu
-  world.palette(fx.glints ? ms : 0, 0); world.ground(screen, cam, SH); if (fx.traffic) world.traffic(screen, cam, 1 / 60); if (fx.clouds) world.cloudShadows(screen, cam, ms);
+  world.palette(fx.glints ? ms : 0, 0, sky.light); world.ground(screen, cam, SH); if (fx.clouds) world.cloudShadows(screen, cam, ms); world.beam(screen, cam, heli); if (fx.traffic) world.traffic(screen, cam, 1 / 60); if (sky.light.goggles) screen.goggles(0, 0, SW, SH, ms);
   for (const i of session.items) if (i.status === 'found') world.flag(screen, cam, i, true);
   world.names(screen, cam, (p) => known.has(p.id));
   const g = session.glow(heli); if (g > 0) world.glow(screen, cam, t, 0.35 + g * 0.65, ms);
@@ -484,7 +497,7 @@ function drawResults() {
   for (const { t, lx, ly } of ovItems) screen.text('small', t.name, L.mx + lx, L.my + ly, t.status === 'found' ? C.white : hex('#ffa898'), { outline: OUTLINE });
   const ride = session.kind === 'passenger', f = ride ? Math.min(1, session.delivered / 15) : session.found / n, rank = session.practice ? 'WELL FLOWN!' : f === 1 ? 'ACE PILOT!' : f >= 0.8 ? 'CAPTAIN' : f >= 0.5 ? 'NAVIGATOR' : f >= 0.25 ? 'CO-PILOT' : 'ROOKIE';
   screen.text('big', rank, L.hx, L.hy + 6, chrome, { align: 'center', outline: OUTLINE });
-  screen.text('small', ride ? `PASSENGERS DELIVERED: ${session.delivered}` : `FOUND ${session.found} OF ${n}${session.practice ? '' : ` IN ${clock(airtime)}`}`, L.hx, L.hy + 18, C.pale, { align: 'center' }); if (session.practice) screen.text('small', 'READY TO TRY IT AGAINST THE CLOCK?', L.hx, L.hy + 30, C.gold, { align: 'center' });
+  screen.text('small', ride ? sky.nights ? `DELIVERED ${session.delivered} ${sky.nights > 1 ? `THROUGH ${sky.nights} NIGHTS` : 'AND SAW THE SUNRISE'}` : `PASSENGERS DELIVERED: ${session.delivered}` : `FOUND ${session.found} OF ${n}${session.practice ? '' : ` IN ${clock(airtime)}`}`, L.hx, L.hy + 18, C.pale, { align: 'center' }); if (session.practice) screen.text('small', 'READY TO TRY IT AGAINST THE CLOCK?', L.hx, L.hy + 30, C.gold, { align: 'center' });
   else screen.text('big', `SCORE ${session.score}`, L.hx, L.hy + 27, C.gold, { align: 'center' });
   if (!session.practice) screen.text('small', session.score > best ? 'NEW BEST SCORE!' : `BEST ${best}`, L.hx, L.hy + 38, session.score > best && ms % 500 < 300 ? C.white : C.green, { align: 'center' });
   list.forEach((t, i) => {
@@ -495,7 +508,7 @@ function drawResults() {
   ['PLAY AGAIN', 'FLY OVER THE ANSWERS', fresh ? `READ ${fresh} NEW PAGE${fresh > 1 ? 'S' : ''}` : 'LOGBOOK', 'TITLE SCREEN'].forEach((s, i) => { const [x, y, w, h] = L.spots[i], on = i === choice; if (on || TOUCH) screen.rect(x, y, w, h, on ? C.panelHi : C.panel); screen.text('small', s, x + (w >> 1), y + ((h - 5) >> 1), on ? C.gold : i === 2 && fresh ? C.white : C.pale, { align: 'center' }); });
 }
 function drawExplore(dt) {
-  const cam = drawScene(dt);
+  const cam = drawScene(dt, null); // in daylight, so the answers are easy to see
   const missed = new Set(); for (const t of results()) { world.flag(screen, cam, t, t.status === 'found'); known.add(t.id); if (t.status !== 'found' && !(t.id in pack.landmarks)) missed.add(t); }
   world.names(screen, cam, (p) => (p.landmark || known.has(p.id)) && ![...missed].some((t) => t.id === p.id)); for (const t of missed) world.name(screen, cam, t, hex('#ffa898'));
   world.helicopter(screen, cam, heli, ms); instruments(); newPage(); warning(cam);
@@ -518,7 +531,7 @@ function frame(gap) {
   screen.present();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') { book.save(); paused = true; pauseRow = 0; engine(0, 0); } });
-window.geocopter = { get heli() { return heli; }, get session() { return session; }, get state() { return state; }, get stage() { return stage; }, get rider() { return rider; }, get known() { return known; }, get site() { return site; }, set site(at) { site = at; }, get rewards() { return rewards; }, get airtime() { return airtime; }, hangar, garage, book, pages, get menu() { return titleRows()[menu].name; }, rowAt(name) { const L = titleLayout(); return [L.x + 40, L.y + 11 + titleRows().findIndex((r) => r.name === name) * L.row]; }, get onScreen() { return heliOnScreen(); }, quality, step: frame }; // for debugging and tests
+window.geocopter = { get heli() { return heli; }, get session() { return session; }, get state() { return state; }, get stage() { return stage; }, get rider() { return rider; }, get known() { return known; }, get site() { return site; }, set site(at) { site = at; }, get rewards() { return rewards; }, get airtime() { return airtime; }, hangar, garage, book, pages, sky, get world() { return world; }, get menu() { return titleRows()[menu].name; }, rowAt(name) { const L = titleLayout(); return [L.x + 40, L.y + 11 + titleRows().findIndex((r) => r.name === name) * L.row]; }, get onScreen() { return heliOnScreen(); }, quality, step: frame }; // for debugging and tests
 requestAnimationFrame(tick);
 (async () => {
   try { packs = globalThis.MAP_PACKS ? Object.keys(globalThis.MAP_PACKS) : await (await fetch('packs/index.json')).json(); await usePack(0); }
