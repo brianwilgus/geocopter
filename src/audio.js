@@ -98,6 +98,8 @@ export function createSynth(ctx, out) {
     /** We are not alone. */
     visitor: (t) => { note([220, 880], t, 0.7, 'sine', 0.2, 0.05); note([880, 440], t + 0.55, 0.6, 'sine', 0.18, 0.05); tune(t + 1.05, [[494, 0.2], [740, 0.2], [622, 0.2], [932, 0.3], [311, 0.8]], 'triangle', 0.24); },
     unlock: (t) => { tune(t, [[392, 0.1], [523, 0.1], [659, 0.1], [784, 0.16], [659, 0.1], [784, 0.45]], 'square', 0.12); bell(1568, t + 0.55, 0.9, 0.12); },
+    /** A page turning. */
+    page: (t) => { puff(t, 0.1, 2600, 0.16); puff(t + 0.06, 0.09, 1700, 0.13); note(1319, t + 0.07, 0.12, 'triangle', 0.07); },
     fare: (t) => { puff(t, 0.05, 3200, 0.35); puff(t + 0.08, 0.06, 2400, 0.4); for (const [f, d] of [[2093, 0.17], [2637, 0.17], [3136, 0.23]]) bell(f, t + d, 0.6, 0.13); tune(t + 0.2, [[523, 0.07], [784, 0.07], [1047, 0.2]], 'square', 0.07); },
   };
   return { rotor, voice, play: (name, at = ctx.currentTime + 0.005) => sounds[name](at), names: Object.keys(sounds) };
@@ -121,4 +123,4 @@ let voiceNow = 'scout';
 /** Picks the sound of the helicopter being flown. */
 export function setVoice(name) { voiceNow = name; synth?.voice(name); }
 export const engine = (power, speed, bank) => synth?.rotor(power, speed, bank);
-export const sfx = Object.fromEntries(['found', 'missed', 'near', 'warn', 'tick', 'select', 'end', 'board', 'door', 'fare', 'static', 'visitor', 'unlock'].map((n) => [n, () => synth?.play(n)]));
+export const sfx = Object.fromEntries(['found', 'missed', 'near', 'warn', 'tick', 'select', 'end', 'board', 'door', 'fare', 'static', 'visitor', 'unlock', 'page'].map((n) => [n, () => synth?.play(n)]));

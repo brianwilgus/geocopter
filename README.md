@@ -54,6 +54,14 @@ There are twelve machines to fly, each with its own size, sound and paint. You s
 
 Faster machines leave more time to look around, and winning flights in a helicopter unlocks more paint for it. Free Fly is the place to try them out.
 
+### The pilot's logbook
+
+![A logbook page about the Big Chicken, with its picture, story and the day it was first seen](docs/logbook.png)
+
+Fly over any city or landmark, in any mode, and it gets a page in your logbook: its picture, the story behind it, and the day and helicopter you first saw it in. Pages you have not filled in show only a latitude and longitude to look for. The first page keeps your totals and your rank, from New Pilot to Georgia Expert. There is one page nobody will explain.
+
+Scores, helicopters and the logbook are saved in your browser, so each device keeps its own.
+
 ### Settings
 
 Open Settings from the title screen or the pause menu. Clouds, road traffic and water shimmer can each be Auto, On or Off. Auto hides them only if the game drops below 60 frames per second. You can also hide the latitude and longitude lines, mute the sound, or show the frame rate.
@@ -133,6 +141,7 @@ The tools need Node 22 or newer. There are no packages to install.
 | `src/` | The game. `session.js` holds the rules and tuning numbers (speed, how close a place glows or shows its name, border limits); `passenger.js` holds Passenger Mode and its timing; `ground.js` picks start and landing spots |
 | `src/copters.js` | The helicopters: shapes, paint, speed and turning, all drawn by code |
 | `src/hangar.js`, `src/garage.js` | How each helicopter is earned, and the garage screen |
+| `src/logbook.js`, `src/pages.js` | What the logbook remembers, and its pages |
 | `src/screen.js` | The pixel screen: 320x200 on a computer, or the device's own shape on a phone or tablet |
 | `packs/` | Finished maps the game loads, listed in `packs/index.json` |
 | `tools/packs/*.mjs` | One definition file per map: area, places, difficulty sets, labels |
@@ -153,11 +162,11 @@ Every map has the same number of landmarks as cities, currently 24 of each in Ge
 
 To add a landmark, draw its icon in `tools/lib/icons.mjs` and list it under `landmarks` in the map's definition file with a name and position.
 
-Then add a name and a sentence or two for each new place in `tools/packs/georgia-guide.mjs` and run `npm run guide` to refresh the picture guide.
+Every place also needs a name and a short story in `tools/packs/georgia-guide.mjs`, which fills both the logbook and the picture guide. The map build stops if one is missing. Run `npm run guide` afterwards to refresh the picture guide.
 
 ## Adding another US state
 
-1. Copy `tools/packs/georgia.mjs` to, say, `tennessee.mjs`. Set `id`, `name`, the Census `fips` code, `bounds`, `projection`, `start`, cities, the same number of landmarks, and labels.
+1. Copy `tools/packs/georgia.mjs` to, say, `tennessee.mjs`. Set `id`, `name`, the Census `fips` code, `bounds`, `projection`, `start`, cities, the same number of landmarks, and labels. Write a story for each place in `tennessee-guide.mjs` beside it.
 2. Run `node tools/fetch-data.mjs tennessee`, then `node tools/build-map.mjs tennessee`.
 3. Add `"tennessee"` to `packs/index.json` and run `npm run build`. The title screen then lets players switch maps with left/right.
 

@@ -1,14 +1,12 @@
 // The garage: browse the fleet, change paint, and see what is still to be earned.
-import { SW, SH, SAFE, TOUCH, TALL, hex, mix } from './screen.js';
+import { SW, SH, SAFE, TOUCH, TALL, hex, mix, inside } from './screen.js';
 import { FLEET, TARP, craft } from './copters.js';
 import { OUTLINE } from './sprites.js';
 
 const SHADOW = hex('#080912'), FLOOR = hex('#42465f'), ROPE = hex('#ffd84a');
-const inside = (p, [x, y, w, h], pad = 0) => p && p.x >= x - pad && p.x < x + w + pad && p.y >= y - pad && p.y < y + h + pad;
 
 export function createGarage({ screen, input, C, chrome, hangar, sfx }) {
   let at = 0, paint = 0, moved = 0;
-  const wrap = (text, width) => { const out = ['']; for (const w of text.toUpperCase().split(' ')) { const next = out.at(-1) ? `${out.at(-1)} ${w}` : w; if (screen.width('small', next) > width) out.push(w); else out[out.length - 1] = next; } return out; };
   const small = (t, x, y, c, align) => screen.text('small', t, x, y, c, { align });
   function layout() {
     const mid = (SAFE.l + SW - SAFE.r) >> 1, room = SH - SAFE.b - SAFE.t;
@@ -54,7 +52,7 @@ export function createGarage({ screen, input, C, chrome, hangar, sfx }) {
     const beat = Math.floor(ms / 400) % 2; for (const s of [-1, 1]) for (let q = 0; q < 6; q++) screen.rect(s < 0 ? bx + 5 + q - beat : bx + bw - 6 - q + beat, by + 43 - q, 1, 1 + q * 2, C.gold);
     const [x, y, w] = L.text; screen.text('big', look === 'covered' ? '???' : m.name, x, y, own ? C.gold : C.dim, { shadow: C.shadow });
     const say = !own ? hangar.hint(m.id) : paint && !ready ? hangar.paintHint(m.id) : m.about;
-    small(own ? `${m.family}: ${m.paints[paint].name}${ready ? '' : ' (LOCKED)'}` : look === 'covered' ? 'UNDER A TARP' : `${m.family}: LOCKED`, x, y + 11, own ? C.white : C.red); wrap(say, w).forEach((t, i) => small(t, x, y + 20 + i * 8, own ? C.pale : C.white));
+    small(own ? `${m.family}: ${m.paints[paint].name}${ready ? '' : ' (LOCKED)'}` : look === 'covered' ? 'UNDER A TARP' : `${m.family}: LOCKED`, x, y + 11, own ? C.white : C.red); screen.wrap('small', say, w).forEach((t, i) => small(t, x, y + 20 + i * 8, own ? C.pale : C.white));
     const [sx, sy] = L.bars, bar = (name, v, j) => { small(name, sx, sy + j, C.dim); for (let i = 0; i < 10; i++) screen.rect(sx + 34 + i * (TALL ? 6 : 7), sy + j, TALL ? 5 : 6, 5, look === 'covered' ? C.panelLo : i < Math.round(v * 10) ? C.green : C.panel); };
     bar('SPEED', 0.3 + (m.stats.speed - 1) * 1.4, 0); bar('TURNING', 0.15 + (m.stats.turn - 0.9) * 0.65, 9);
     if (own) m.paints.forEach((p, i) => { const [a, b, c, d] = L.swatch(i), has = hangar.hasPaint(m.id, i); screen.rect(a - 1, b - 1, c + 2, d + 2, i === paint ? C.gold : C.panelLo); screen.rect(a, b, c, d, hex(p.colors[0])); screen.rect(a, b + d - 5, c, 3, hex(p.colors[1])); screen.rect(a, b + d - 2, c, 2, hex(p.colors[2])); if (!has) { screen.shadeRect(a, b, c, d, SHADOW, 0.62); small('?', a + (c >> 1), b + ((d - 5) >> 1), C.white, 'center'); } });
