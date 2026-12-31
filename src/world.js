@@ -1,7 +1,8 @@
 // Loads a map pack and draws the scrolling map plus everything that lives on it.
 import { SW, SH, VIEW_H, SAFE, TOUCH, rgb, hex, mix } from './screen.js';
 import { latText, lonText } from './projection.js';
-import { ART, HEADINGS, HS, OUTLINE, SIZES, PERSON, PEOPLE } from './sprites.js';
+import { ART, OUTLINE, PERSON, PEOPLE } from './sprites.js';
+import { HEADINGS, HS, SIZES } from './copters.js';
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const INK = hex('#141a30'), WHITE = hex('#ffffff'), LABEL = hex('#a8e4f8'), DEEP = hex('#12305c');
@@ -143,20 +144,51 @@ export class World {
       if (x < SW + 40 && y < VIEW_H + 40) f(c.art, Math.round(x), Math.round(y));
     }
   }
-  /** h: x, y, angle, spin (rotor angle), alt 0 on the ground to 1 flying, power 0..1 rotor speed. */
-  helicopter(s, cam, h, fleet) {
-    const { alt = 1, power = 1, spin = 0 } = h, x = Math.round(h.x) - cam.x, y = Math.round(h.y) - cam.y, c = (HS - 1) / 2, lift = Math.round(9 * alt), size = 0.72 + 0.28 * alt, R = 15 * size;
-    const art = fleet[Math.round(alt * (SIZES - 1))][((Math.round((h.angle / (Math.PI * 2)) * HEADINGS) % HEADINGS) + HEADINGS) % HEADINGS], sx = Math.max(1, lift - 2), sy = lift + 1;
-    const blades = (f) => { for (let b = 0; b < 4; b++) { const a = spin + (b * Math.PI) / 2, dx = Math.cos(a), dy = Math.sin(a); for (let r = 2; r < R; r++) f(Math.round(dx * r), Math.round(dy * r), r); } };
-    for (let j = 0; j < HS; j++) for (let i = 0; i < HS; i++) if (art[j * HS + i]) this.shade(s, cam, x + i - c + sx, y + j - c + sy);
-    blades((i, j) => this.shade(s, cam, x + i + sx, y + j + sy));
-    for (let j = 0; j < HS; j++) for (let i = 0; i < HS; i++) { const v = art[j * HS + i]; if (v && y + j - c < VIEW_H) s.dot(x + i - c, y + j - c, v); }
-    const D = (R - 0.5) ** 2, E = (R - 1.9) ** 2;
-    if (power > 0.15) for (let j = -14; j <= 14; j++) for (let i = -14; i <= 14; i++) { const d = i * i + j * j; if (y + j < VIEW_H && d < D) s.blend(x + i, y + j, WHITE, (d > E ? 0.3 : 0.1) * power); }
-    blades((i, j, r) => { if (y + j < VIEW_H) s.blend(x + i, y + j, r > R - 3 ? hex('#ffd84a') : INK, 0.75); });
-    s.rect(x - 1, y - 1, 2, 2, hex('#d3d5da'));
+  /** h: x, y, angle, spin (rotor angle), alt 0 on the ground to 1 flying, power 0..1 rotor speed, craft: what to draw. */
+  helicopter(s, cam, h, ms = 0) {
+    const { alt = 1, power = 1, spin = 0, craft: c } = h, m = c.machine, r = m.rotor, u = m.ufo, bob = u ? alt * power : 0; // visitors never hold quite still
+    const x = Math.round(h.x + bob * 1.8 * Math.sin(ms / 230)) - cam.x, y = Math.round(h.y + bob * 1.4 * Math.sin(ms / 170 + 1)) - cam.y, mid = (HS - 1) / 2, lift = Math.round(9 * alt), size = 0.72 + 0.28 * alt, sx = Math.max(1, lift - 2), sy = lift + 1;
+    const angle = m.id === 'saucer' ? 0 : h.angle + bob * 0.1 * Math.sin(ms / 310), art = c.frame(Math.round(alt * (SIZES - 1)), ((Math.round((angle / (Math.PI * 2)) * HEADINGS) % HEADINGS) + HEADINGS) % HEADINGS), co = Math.cos(angle), si = Math.sin(angle);
+    const at = (px, py) => [x + Math.round((px * co - py * si) * size), y + Math.round((px * si + py * co) * size)], dot = (i, j, col) => { if (j < VIEW_H) s.dot(i, j, col); }, blend = (i, j, col, t) => { if (j < VIEW_H) s.blend(i, j, col, t); };
+    const blades = (cx, cy, R, n, turn, w, f) => { for (let b = 0; b < n; b++) { const a = turn + (b * Math.PI * 2) / n, dx = Math.cos(a), dy = Math.sin(a); for (let q = 2; q < R; q++) for (let e = 0; e < (w > 1.4 ? 2 : 1); e++) f(Math.round(cx + dx * q - dy * e), Math.round(cy + dy * q + dx * e), q > R - 3); } };
+    const each = (f) => { if (r.n) { blades(0, 0, r.R * size, r.n, spin, r.w, f); if (r.twin) blades(0, 0, (r.R - 2) * size, r.n, 0.5 - spin, r.w, f); } for (const [fx, fy, R] of r.fans ?? []) blades((fx * co - fy * si) * size, (fx * si + fy * co) * size, (R - 0.5) * size, 4, fx > 0 ? spin : -spin, 1, f); };
+    for (let j = 0; j < HS; j++) for (let i = 0; i < HS; i++) if (art[j * HS + i]) this.shade(s, cam, x + i - mid + sx, y + j - mid + sy);
+    if (r.n) each((i, j) => this.shade(s, cam, x + i + sx, y + j + sy));
+    for (let j = 0; j < HS; j++) for (let i = 0; i < HS; i++) { const v = art[j * HS + i]; if (v) dot(x + i - mid, y + j - mid, v); }
+    if (m.lamp && ms % 1100 < 130) { const [i, j] = at(...m.lamp[0]); dot(i, j, hex('#ff4a3a')); blend(i + 1, j, hex('#ff4a3a'), 0.5); blend(i - 1, j, hex('#ff4a3a'), 0.5); blend(i, j + 1, hex('#ff4a3a'), 0.5); blend(i, j - 1, hex('#ff4a3a'), 0.5); }
+    if (u) { this.visitor(s, h, ms, x, y, at, dot, blend, size, bob); return; }
+    const tip = r.glow ? hex(c.paint.colors[2]) : hex('#ffd84a');
+    if (r.n && power > 0.15) { const R = r.R * size, D = (R - 0.5) ** 2, E = (R - 1.9) ** 2, n = Math.ceil(R); for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const d = i * i + j * j; if (d < D) blend(x + i, y + j, WHITE, (d > E ? 0.3 : 0.1) * power); } }
+    each((i, j, end) => blend(x + i, y + j, end ? tip : INK, 0.75));
+    if (r.bar) for (const k of [-1, 1]) for (let q = 1; q <= r.bar; q++) blend(x + Math.round(-Math.sin(spin) * q * k), y + Math.round(Math.cos(spin) * q * k), q > r.bar - 2 ? WHITE : INK, 0.9);
+    if (r.n) s.rect(x - 1, y - 1, 2, 2, hex('#d3d5da'));
+  }
+  /** Lights of the machines that did not come from here. */
+  visitor(s, h, ms, x, y, at, dot, blend, size, on) {
+    const u = h.craft.machine.ufo, accent = hex(h.craft.paint.colors[2]), dim = hex('#3a3c50'), lit = on > 0.2;
+    if (u.lights) {
+      for (let i = 0; i < u.lights; i++) { const a = (i / u.lights) * Math.PI * 2 + ms / 2600, px = x + Math.round(Math.cos(a) * u.R * size), py = y + Math.round(Math.sin(a) * u.R * size); dot(px, py, lit ? rainbow(ms / 900 + i / u.lights) : dim); if (lit && (i + Math.floor(ms / 110)) % u.lights < 2) for (const [q, w] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) blend(px + q, py + w, WHITE, 0.6); }
+      const lean = [h.vx / 90 + Math.sin(ms / 230) * 0.9 * on, h.vy / 90 + Math.cos(ms / 270) * 0.9 * on], R = u.dome * size, col = lit ? mix(rainbow(ms / 2400), accent, 0.45) : accent; // the dome tips as it wobbles
+      for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) { const d = Math.hypot(i, j) / R; if (d <= 1) { const g = (i + j) / R; dot(x + Math.round(lean[0]) + i, y + Math.round(lean[1]) + j, g < -0.75 ? WHITE : g < 0.1 ? mix(col, WHITE, 0.45) : g < 0.8 ? col : mix(col, INK, 0.35)); } }
+      return;
+    }
+    const pulse = 0.5 + 0.5 * Math.sin(ms / 420), lamp = (px, py, R, c, t) => { const n = Math.ceil(R) + 3; for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const d = Math.hypot(i, j); if (d <= R) dot(px + i, py + j, d < R * 0.55 ? mix(c, WHITE, 0.75) : c); else if (d < R + 3) blend(px + i, py + j, c, t * (1 - (d - R) / 3)); } };
+    u.corners.forEach((p, i) => { const [a, b] = at(...p); if (lit) lamp(a, b, 1.5, accent, 0.35 + 0.3 * Math.sin(ms / 420 + i * 2.1)); else dot(a, b, dim); });
+    const [a, b] = at(0, 1.4); if (lit) lamp(a, b, u.core * size * (0.85 + 0.15 * pulse), mix(accent, hex('#ff7a3a'), 0.35 * pulse), 0.3 + 0.4 * pulse); else dot(a, b, dim);
+  }
+  /** Something came down here: a scorched furrow, a tilted saucer half in the dirt, smoke, and a light that is still on. */
+  wreck(s, cam, site, ms, c) {
+    const x = Math.round(site.x) - cam.x, y = Math.round(site.y) - cam.y; if (x < -60 || y < -60 || x > SW + 60 || y > VIEW_H + 60) return;
+    const soil = hex('#6b4028'), burnt = hex('#2e1c18'), put = (i, j, v) => { if (j < VIEW_H) s.dot(i, j, v); }, noise = (i, j) => ((i * 73 + j * 151) ^ (i * j)) & 7;
+    for (let q = 4; q < 46; q++) { const w = 7 - q * 0.12, cx = x + q * 0.88, cy = y - q * 0.47; for (let e = -Math.ceil(w); e <= w; e++) { const i = Math.round(cx + e * 0.47), j = Math.round(cy + e * 0.88), n = noise(i, j); if (Math.abs(e) > w - 1.6 ? n < 4 : n < 7) put(i, j, Math.abs(e) > w - 2 ? soil : n < 3 ? soil : burnt); } }
+    const art = c.frame(2, 0), mid = (HS - 1) / 2;
+    for (let j = 0; j < HS; j++) for (let i = 0; i < HS; i++) { const v = art[j * HS + i], a = i - mid, b = j - mid, bury = a * 0.88 - b * 0.47 + noise(i, j) * 0.35; if (!v) continue; const Y = y + Math.round(b * 0.82); if (bury < -8.6) put(x + a, Y, bury < -10.6 ? burnt : soil); else put(x + a, Y, v); }
+    const g = 0.5 + 0.5 * Math.sin(ms / 260), on = Math.sin(ms / 1700) > -0.75 || ms % 190 < 90; if (on) for (let j = -8; j <= 8; j++) for (let i = -8; i <= 8; i++) { const d = Math.hypot(i, j); if (d < 8 && y + j < VIEW_H) s.blend(x + i, y + j, hex('#7cff9a'), (1 - d / 8) * (0.3 + 0.4 * g)); }
+    for (let k = 0; k < 6; k++) { const t = (ms / 2600 + k / 6) % 1, R = 1.5 + t * 4, cx = x - 5 + t * 15 + Math.sin(k * 2 + t * 5) * 2, cy = y - 4 - t * 26; for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) if (Math.hypot(i, j) < R && Math.round(cy) + j < VIEW_H) s.blend(Math.round(cx) + i, Math.round(cy) + j, hex('#4a4a58'), 0.42 * (1 - t)); }
   }
 }
+/** A colour going round the wheel; t from 0 to 1 is one lap. */
+const rainbow = (t) => { const f = (o) => Math.round(150 + 105 * Math.cos((t + o) * Math.PI * 2)); return rgb(f(0), f(0.667), f(0.333)); };
 
 export function shield(s, kind, n, x, y) {
   const w = s.width('small', n);

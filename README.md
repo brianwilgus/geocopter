@@ -27,9 +27,32 @@ When a run ends, the results screen labels every place on the map, and you can f
 - **Roads and water:** highway shields and the names of rivers and lakes are on the map
 - **City and landmark names:** fly over any city or landmark and its name appears, then stays on the map for the rest of that flight. Every landmark has its own icon
 - **Latitude and longitude:** there is a line every half degree, and your own position is always at the bottom left
-- **Compass and speed:** shown at the bottom left while you are moving
+- **Compass and speed:** shown at the bottom left while you are moving, under the name of your helicopter
 - **Flight log (Tab):** lists each place with its latitude, longitude and distance from you in miles
 - **State line:** cross it and the map turns grey, with an arrow pointing back
+
+### The garage
+
+![The garage, with the helicopter you fly, its paint and the ones still to earn](docs/garage.png)
+
+There are twelve machines to fly, each with its own size, sound and paint. You start with the Ranger and earn the rest. Winning means finding 80% of the cities, or delivering 5 passengers on Easy, 6 on Medium or 8 on Hard.
+
+| Helicopter | How to earn it |
+| --- | --- |
+| **Ranger** | Yours from the start |
+| **Bubble** | Win Find Cities on Easy |
+| **Bumblebee** | Win Find Cities on Easy 5 times, or find every city before the time to beat |
+| **Channel 5** | Win Find Cities on Medium |
+| **Lake Hopper** | Win Find Cities on Medium 5 times, or beat the time. It can land on water |
+| **Seahawk** | Win Find Cities on Hard |
+| **Dolphin** | Win Passengers on Easy |
+| **Nightline** | Win Passengers on Medium |
+| **Arrow** | Win Passengers on Hard |
+| **Skyfan** | Win Passengers on Hard 5 times, or deliver 16 in one go |
+| **???** | Something is under a tarp |
+| **???** | So is something else |
+
+Faster machines leave more time to look around, and winning flights in a helicopter unlocks more paint for it. Free Fly is the place to try them out.
 
 ### Settings
 
@@ -108,6 +131,8 @@ The tools need Node 22 or newer. There are no packages to install.
 | Path | What it does |
 | --- | --- |
 | `src/` | The game. `session.js` holds the rules and tuning numbers (speed, how close a place glows or shows its name, border limits); `passenger.js` holds Passenger Mode and its timing; `ground.js` picks start and landing spots |
+| `src/copters.js` | The helicopters: shapes, paint, speed and turning, all drawn by code |
+| `src/hangar.js`, `src/garage.js` | How each helicopter is earned, and the garage screen |
 | `src/screen.js` | The pixel screen: 320x200 on a computer, or the device's own shape on a phone or tablet |
 | `packs/` | Finished maps the game loads, listed in `packs/index.json` |
 | `tools/packs/*.mjs` | One definition file per map: area, places, difficulty sets, labels |

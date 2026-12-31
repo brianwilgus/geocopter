@@ -126,57 +126,10 @@ class Screen {
   width(font, str, k = 1) { return textWidth(FONT[font], str, k); }
 }
 
-// The helicopter is modelled as a few shapes and rasterised at 32 headings on load,
-// so it stays crisp and is lit from the north-west whichever way it faces.
+// Small hand-drawn pictures: road shields, flags and people.
 
 
-const HEADINGS = 32, HS = 33; // sprite size
-const ramp = (...c) => c.map(hex);
-const PAL = {
-  red: ramp('#6b1626', '#a8202c', '#e0383a', '#ff7a5c'), white: ramp('#8c93a8', '#c4cad6', '#f2f4f6', '#ffffff'),
-  glass: ramp('#12405e', '#1f7296', '#48b4d0', '#d2f6fa'), grey: ramp('#2b2f40', '#50566a', '#838a9c', '#b9bfca'),
-};
 const OUTLINE = hex('#1a1426');
-const ell = (cx, cy, rx, ry) => (x, y) => { const u = (x - cx) / rx, v = (y - cy) / ry; return u * u + v * v <= 1 ? [u, v] : null; };
-const box = (x0, y0, x1, y1) => (x, y) => (x >= x0 && x <= x1 && y >= y0 && y <= y1 ? [((x - x0) / (x1 - x0)) * 2 - 1, 0] : null);
-const SHAPES = [ // drawn in order, nose toward -y
-  ['grey', box(-5.9, -6.5, -4.7, 5)], ['grey', box(4.7, -6.5, 5.9, 5)],
-  ['grey', box(-5, -4.2, 5, -3.2)], ['grey', box(-5, 2.2, 5, 3.2)],
-  ['white', box(-4, 11.2, 4, 13)],
-  ['red', (x, y) => { const w = 1.9 - (y - 4) * 0.07; return y > 4 && y < 15.6 && Math.abs(x) < w ? [x / w, 0] : null; }],
-  ['red', box(-0.9, 13, 0.9, 16.2)],
-  ['red', ell(0, -1.6, 4.5, 8.2)],
-  ['white', (x, y) => (y > 0.6 && y < 2.4 ? ell(0, -1.6, 4.5, 8.2)(x, y) : null)],
-  ['glass', ell(0, -6.1, 3.2, 3.1)],
-  ['grey', ell(0, 0.2, 2.1, 2.9)],
-];
-
-const SIZES = 5; // drawn smaller near the ground, so height reads clearly
-const buildFleet = () => Array.from({ length: SIZES }, (_, i) => buildHelicopter(0.72 + (0.28 * i) / (SIZES - 1)));
-function buildHelicopter(size) {
-  const c = (HS - 1) / 2, frames = [];
-  for (let a = 0; a < HEADINGS; a++) {
-    const t = (a / HEADINGS) * Math.PI * 2, co = Math.cos(t), si = Math.sin(t), px = new Uint32Array(HS * HS);
-    for (let y = 0; y < HS; y++) for (let x = 0; x < HS; x++) {
-      const votes = new Map(); let hit = 0;
-      for (let s = 0; s < 9; s++) {
-        const dx = x - c + ((s % 3) - 1) / 3, dy = y - c + (((s / 3) | 0) - 1) / 3, u = (dx * co + dy * si) / size, v = (-dx * si + dy * co) / size;
-        let col = 0;
-        for (const [p, f] of SHAPES) {
-          const n = f(u, v); if (!n) continue;
-          const nx = n[0] * co - n[1] * si, ny = n[0] * si + n[1] * co, l = -(nx + ny) * 0.75; // light from the north-west
-          col = PAL[p][l > 0.75 ? 3 : l > -0.15 ? 2 : l > -0.7 ? 1 : 0];
-        }
-        if (col) { hit++; votes.set(col, (votes.get(col) ?? 0) + 1); }
-      }
-      if (hit >= 4) px[y * HS + x] = [...votes].sort((p, q) => q[1] - p[1])[0][0];
-    }
-    const o = px.slice();
-    for (let y = 1; y < HS - 1; y++) for (let x = 1; x < HS - 1; x++) { const i = y * HS + x; if (!px[i] && (px[i - 1] || px[i + 1] || px[i - HS] || px[i + HS])) o[i] = OUTLINE; }
-    frames.push(o);
-  }
-  return frames;
-}
 
 // '.' clear, 'o' outline, others index the colours passed when drawing
 const ART = {
@@ -298,11 +251,12 @@ function borderCheck(rings, x, y) {
 // How the helicopter moves, shared by the game and the tests that prove every trip is possible.
 
 
-function turn(h, want, dt) { const d = Math.atan2(Math.sin(want - h.angle), Math.cos(want - h.angle)); h.angle += Math.max(-7.5 * dt, Math.min(7.5 * dt, d)); }
-/** dir: desired direction, length 0..1 */
+const PLAIN = { speed: 1, turn: 1 };
+function turn(h, want, dt) { const d = Math.atan2(Math.sin(want - h.angle), Math.cos(want - h.angle)), most = 7.5 * (h.stats ?? PLAIN).turn * dt; h.angle += Math.max(-most, Math.min(most, d)); }
+/** dir: desired direction, length 0..1. h.stats: the helicopter's top speed and how sharply it answers, where 1 is the basic machine. */
 function steer(h, dir, dt) {
-  const k = 1 - Math.exp(-dt * (dir.x || dir.y ? 4.2 : 2.4));
-  h.vx += (dir.x * RULES.speed - h.vx) * k; h.vy += (dir.y * RULES.speed - h.vy) * k;
+  const { speed, turn: grip } = h.stats ?? PLAIN, top = RULES.speed * speed, k = 1 - Math.exp(-dt * (dir.x || dir.y ? 4.2 : 2.4) * grip);
+  h.vx += (dir.x * top - h.vx) * k; h.vy += (dir.y * top - h.vy) * k;
   h.x += h.vx * dt; h.y += h.vy * dt;
   if (dir.x || dir.y) turn(h, Math.atan2(dir.x, -dir.y), dt);
 }
@@ -415,22 +369,349 @@ class PassengerSession {
   }
 }
 
+// The helicopter fleet: how each machine looks, flies and sounds.
+// Every machine is a list of simple shapes, drawn twice: from above for flying
+// (nose toward -y) and from the side for the hangar (nose toward +x). Later shapes cover earlier ones.
+
+
+const lerp = (a, b, t) => a + (b - a) * t;
+/** Smooth curve through [at, value, value...] rows; flat outside them. */
+function curve(rows) {
+  return (at, k = 1) => {
+    if (at <= rows[0][0]) return rows[0][k]; if (at >= rows.at(-1)[0]) return rows.at(-1)[k];
+    let i = 1; while (rows[i][0] < at) i++;
+    const slope = (n) => { if (n < 1 || n >= rows.length - 1) return 0; const a = (rows[n][k] - rows[n - 1][k]) / (rows[n][0] - rows[n - 1][0]), b = (rows[n + 1][k] - rows[n][k]) / (rows[n + 1][0] - rows[n][0]); return a * b <= 0 ? 0 : (2 * a * b) / (a + b); };
+    const p = rows[i - 1], q = rows[i], h = q[0] - p[0], t = (at - p[0]) / h, m0 = i === 1 ? (q[k] - p[k]) / h : slope(i - 1), m1 = i === rows.length - 1 ? (q[k] - p[k]) / h : slope(i);
+    return (2 * t ** 3 - 3 * t * t + 1) * p[k] + (t ** 3 - 2 * t * t + t) * h * m0 + (3 * t * t - 2 * t ** 3) * q[k] + (t ** 3 - t * t) * h * m1;
+  };
+}
+// Each shape answers: is this point inside, and which way does the surface face there ([right, down], or null)?
+const ell = (cx, cy, rx, ry = rx) => (x, y) => { const u = (x - cx) / rx, v = (y - cy) / ry; return u * u + v * v <= 1 ? [u, v] : null; };
+const ring = (cx, cy, r, w) => (x, y) => { const d = Math.hypot(x - cx, y - cy); return Math.abs(d - r) <= w / 2 ? [((x - cx) / d) * 0.6, ((y - cy) / d) * 0.6] : null; };
+const box = (x0, y0, x1, y1) => (x, y) => (x >= x0 && x <= x1 && y >= y0 && y <= y1 ? [((x - x0) / (x1 - x0)) * 2 - 1, 0] : null);
+const slab = (x0, y0, x1, y1) => (x, y) => (x >= x0 && x <= x1 && y >= y0 && y <= y1 ? [0, ((y - y0) / (y1 - y0)) * 2 - 1] : null);
+const line = (x0, y0, x1, y1, w = 1) => { const dx = x1 - x0, dy = y1 - y0, l = dx * dx + dy * dy || 1; return (x, y) => { const t = Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / l)); return Math.hypot(x - x0 - t * dx, y - y0 - t * dy) <= w / 2 ? [0, 0] : null; }; };
+const poly = (...p) => (x, y) => { let on = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if (p[i][1] > y !== p[j][1] > y && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) on = !on; return on ? [0, 0] : null; };
+/** A body seen from above: rows of [y, half width]. */
+const hull = (...rows) => { const w = curve(rows); return (x, y) => { if (y < rows[0][0] || y > rows.at(-1)[0]) return null; const h = w(y); return Math.abs(x) <= h ? [x / h, y < rows[0][0] + 3 ? -0.4 : 0] : null; }; };
+/** A body seen from the side: rows of [x, top, bottom]. */
+const body = (...rows) => { const c = curve(rows); return (x, y) => { if (x < rows[0][0] || x > rows.at(-1)[0]) return null; const t = c(x, 1), b = c(x, 2); return y >= t && y <= b ? [0, ((y - t) / (b - t || 1)) * 2 - 1] : null; }; };
+const both = (f) => (x, y) => { const n = f(Math.abs(x), y); return n && [x < 0 ? -n[0] : n[0], n[1]]; }; // the same on the left and right
+const cut = (f, keep) => (x, y) => { const n = f(x, y); return n && keep(x, y) ? n : null; };        // part of a shape
+const any = (...fs) => (x, y) => { for (const f of fs) { const n = f(x, y); if (n) return n; } return null; };
+
+// ---- Pieces shared by several machines, seen from the side ----
+const skids = (x0, x1, y, top, a, b) => [['metal', line(a, top, a - 3, y, 1.5)], ['metal', line(b, top, b + 3, y, 1.5)], ['metal', any(line(x0, y, x1, y, 1.8), line(x1, y, x1 + 5, y - 3.5, 1.8))]];
+/** A plain first-aid cross on a white panel. */
+const cross = (x, y, k) => [['white', slab(x - k * 2, y - k * 2, x + k * 2, y + k * 2)], ['aid', any(slab(x - k * 0.55, y - k * 1.5, x + k * 0.55, y + k * 1.5), slab(x - k * 1.5, y - k * 0.55, x + k * 1.5, y + k * 0.55))]];
+const mast = (x, y0, y1) => [['dark', slab(x - 1.2, y0, x + 1.2, y1)], ['metal', slab(x - 4, y0 - 1, x + 4, y0 + 1.4)]];
+const wheel = (x, y, r) => [['dark', ell(x, y, r)], ['metal', ell(x, y, r * 0.45)]];
+const lattice = (x0, t0, b0, x1, t1, b1, n) => { const f = [line(x0, t0, x1, t1, 1.3), line(x0, b0, x1, b1, 1.3)]; for (let i = 0; i < n; i++) { const p = i / n, q = (i + 1) / n, m = (p + q) / 2; f.push(line(lerp(x0, x1, p), lerp(b0, b1, p), lerp(x0, x1, m), lerp(t0, t1, m), 0.9), line(lerp(x0, x1, m), lerp(t0, t1, m), lerp(x0, x1, q), lerp(b0, b1, q), 0.9)); } return any(...f); };
+const letters = { N: ['1001', '1101', '1011', '1001', '1001'], E: ['111', '100', '110', '100', '111'], W: ['10001', '10001', '10101', '11011', '10001'], 0: ['111', '101', '101', '101', '111'], 1: ['1', '1', '1', '1', '1'], 4: ['101', '101', '111', '001', '001'], 6: ['111', '100', '111', '101', '111'], P: ['111', '101', '111', '100', '100'], S: ['011', '100', '010', '001', '110'], 5: ['111', '100', '110', '001', '110'], 7: ['111', '001', '010', '010', '010'], C: ['011', '100', '100', '100', '011'], G: ['011', '100', '101', '101', '011'], U: ['101', '101', '101', '101', '111'], A: ['010', '101', '111', '101', '101'], T: ['111', '010', '010', '010', '010'], R: ['110', '101', '110', '101', '101'], O: ['010', '101', '101', '101', '010'], D: ['110', '101', '101', '101', '110'], Y: ['101', '101', '010', '010', '010'], V: ['101', '101', '101', '101', '010'], F: ['111', '100', '110', '100', '100'], L: ['100', '100', '100', '100', '111'], M: ['101', '111', '111', '101', '101'], 8: ['111', '101', '111', '101', '111'], ' ': ['0', '0', '0', '0', '0'] };
+const words = (text, x, y, k = 1) => { const on = new Set(); let at = 0; for (const c of text) { letters[c].forEach((r, j) => [...r].forEach((v, i) => { if (v === '1') on.add(`${at + i},${j}`); })); at += letters[c][0].length + 1; } return (px, py) => (on.has(`${Math.floor((px - x) / k)},${Math.floor((py - y) / k)}`) ? [0, 0] : null); };
+
+const jet = hull([-12.5, 0.6], [-11.5, 2.4], [-8.5, 4], [-4, 4.6], [1, 4.3], [4, 2.9], [6.5, 1.6], [18, 0.9]);
+const jetSide = body([14, 30, 33.5], [60, 27.5, 34], [80, 22, 41], [92, 19.5, 47], [112, 20, 49.5], [126, 24, 49], [136, 32, 47.5], [142, 40, 44]);
+const egg = hull([-11, 0.8], [-10, 3], [-7.5, 5], [-3.5, 5.8], [0.5, 5.2], [4, 3], [6, 1.5], [15, 0.9]);
+const eggSide = body([26, 29, 32.5], [70, 26, 33], [84, 20, 42], [98, 16.5, 49], [114, 17, 51], [128, 23, 49], [136, 31, 44.5], [139, 36, 40]);
+const hawk = hull([-18, 1.2], [-17, 3], [-14, 4.8], [-10, 5.8], [5, 6], [8.5, 4.8], [12, 3], [23, 1.7]);
+const hawkSide = body([8, 27, 33], [22, 28, 35], [52, 25.5, 42], [64, 20.5, 48], [80, 18, 50], [124, 18.5, 50], [138, 23, 50], [148, 32, 49], [156, 36, 47], [159, 40, 45]);
+const dolphin = hull([-15.5, 0.6], [-13.5, 2.8], [-10, 4.7], [-5, 5.3], [3, 5], [7, 3.4], [11, 2], [21, 1.5]);
+const dolphinSide = body([14, 25, 36], [28, 27, 35], [58, 25.5, 38], [74, 20, 46], [90, 17.5, 49], [116, 18, 50], [130, 24, 49.5], [142, 34, 48], [152, 41, 45.5]);
+const star = hull([-13, 1.4], [-12, 3.6], [-9, 5.3], [-3, 5.6], [2, 5], [5, 3.2], [8, 1.8], [20, 1.1]);
+const starSide = body([12, 28, 32.5], [60, 26, 34], [78, 20, 44], [92, 17.5, 49.5], [110, 18, 51], [124, 23, 50.5], [134, 31, 48.5], [140, 39, 45]);
+const wolf = hull([-19, 0.3], [-16, 2], [-11, 4], [-5, 5], [4, 4.8], [8, 3], [12, 1.8], [22, 1.2]);
+const wolfSide = body([8, 27, 32], [56, 25, 35], [74, 20, 44], [90, 17.5, 48], [112, 18.5, 48.5], [128, 25, 48], [144, 34, 46.5], [158, 41.5, 44]);
+const dart = hull([-20, 0.3], [-10, 3.2], [-2, 5.4], [5, 4.8], [10, 3], [17, 2.2]);
+const dartSide = body([16, 29, 36], [40, 25, 40], [70, 19, 45], [96, 18, 47], [120, 25, 47], [142, 35, 45], [162, 42, 43.5]);
+const pod = hull([-15, 0.6], [-12.5, 2.8], [-8, 4.4], [0, 5], [7, 4.4], [12, 3], [17, 1.6]);
+const podSide = body([22, 29, 36], [40, 24, 42], [66, 18.5, 47], [96, 17.5, 49], [120, 23, 48.5], [138, 33, 46], [148, 39, 43]);
+
+/** What each family does better than the others. 1 is the helicopter everyone starts with, and nothing is worse than it at both. */
+const SCOUT = { speed: 1, turn: 1.1 }, VINTAGE = { speed: 1.04, turn: 1.6 }, NEWS = { speed: 1.14, turn: 1.15 }, GUARD = { speed: 1.24, turn: 0.95 }, FUTURE = { speed: 1.36, turn: 1.35 }, UFO = { speed: 1.5, turn: 2.2 };
+
+/**
+ * paints: [name, main, trim, accent, options]. main, trim and accent are paint; other materials look the same on every machine.
+ * lamp: the blinking tail light, from above and from the side. voice: see audio.js.
+ */
+const FLEET = [
+  { id: 'ranger', name: 'RANGER', family: 'SCOUT', stats: SCOUT, voice: 'scout', about: 'A nimble little ship and a friend to every new pilot.', lamp: [[0, 20.4], [7, 13]], rotor: { n: 2, R: 17, w: 1.6 },
+    paints: [['CHERRY', '#d8342e', '#f4f1e8', '#f4b52c'], ['BLUEBIRD', '#2f7fd0', '#f4f1e8', '#ffd24a'], ['TREETOP', '#3a9a52', '#f4e9c0', '#e8742c']],
+      top: [['metal', both(box(5.7, -8.5, 6.7, 6.5))], ['metal', both(line(5.8, -8.4, 5.1, -10, 1))], ['metal', slab(-6, -4.8, 6, -3.9)], ['metal', slab(-6, 2.4, 6, 3.3)],
+        ['trim', slab(-5.6, 10.6, 5.6, 12.8)], ['main', both(slab(4.7, 9.9, 5.8, 13.4))], ['main', jet], ['trim', cut(jet, (x, y) => Math.abs(x) > 1.1 + (y + 6) * 0.13 && y > -4)], ['main', cut(jet, (x, y) => Math.abs(x) > 2 + (y + 6) * 0.13 && y > -4)],
+        ['glass', cut(jet, (x, y) => y < -5.4 && y > -11.6 && Math.abs(x) > 0.45)], ['glass', cut(jet, (x, y) => y > -4.4 && y < -1 && Math.abs(x) > 3)], ['main', hull([-4.6, 0.8], [-2, 2.2], [3, 2.1], [6, 1])], ['dark', both(ell(1.3, 4.4, 0.7, 1.1))],
+        ['accent', box(-0.55, 14.5, 0.55, 20)], ['dark', box(1.4, 14.6, 2.3, 20.4)]],
+      side: [...skids(82, 130, 59, 47, 92, 118), ['main', poly([18, 32], [8, 12], [14, 12], [28, 29])], ['accent', poly([10.5, 18], [8, 12], [14, 12], [18, 18])], ['main', poly([16, 32], [10, 46], [15, 46], [26, 33])], ['main', jetSide], ['trim', cut(jetSide, (x, y) => y > 36 - (x - 60) * 0.02 && y < 40.5 && x > 60)], ['accent', cut(jetSide, (x, y) => y >= 40.5 && y < 42 && x > 72)],
+        ['trim', cut(jetSide, (x, y) => x < 60 && y > 31)], ['trim', slab(38, 28.5, 50, 31)], ['main', body([74, 21, 24], [84, 14.5, 24], [100, 13.5, 24], [112, 18, 24], [116, 21, 24])], ['dark', slab(76, 18, 82, 21)], ...mast(98, 8, 14),
+        ['glass', cut(jetSide, (x, y) => x > 117 && y < 40 && y > 22)], ['glass', cut(jetSide, (x, y) => x > 103 && x < 114.5 && y > 22.5 && y < 34.5)], ['glass', cut(jetSide, (x, y) => x > 88 && x < 100.5 && y > 22.5 && y < 34.5)], ['shade', any(line(101.8, 21, 101.8, 49, 0.9), line(115.8, 21, 115.8, 49, 0.9))], ['light', ell(140, 43, 1.4)]], hub: [98, 7, 66], tail: [13, 29, 9] },
+  { id: 'bumblebee', name: 'BUMBLEBEE', family: 'SCOUT', stats: SCOUT, voice: 'buzz', about: 'Small, round and loud. Five blades make it buzz.', lamp: [[0, 17.4], [17, 13]], rotor: { n: 5, R: 14, w: 1 },
+    paints: [['BUMBLEBEE', '#f6c22e', '#22242e', '#f4f1e8'], ['CLEMENTINE', '#e4562a', '#f6ecd2', '#22242e'], ['BEACH DAY', '#4cb8c4', '#f4f1e8', '#e8508c']],
+      top: [['metal', both(box(5.9, -8, 6.8, 5))], ['metal', slab(-6, -4.6, 6, -3.8)], ['metal', slab(-6, 1.6, 6, 2.4)], ['main', egg], ['trim', cut(egg, (x, y) => y > 1.2 && y < 3)], ['trim', cut(egg, (x, y) => (y > 6.5 && y < 8.5) || (y > 10.5 && y < 12.5))],
+        ['glass', cut(egg, (x, y) => y < -4.2 && Math.abs(x) > 0.5)], ['glass', cut(egg, (x, y) => y > -3.4 && y < -0.4 && Math.abs(x) > 3.6)], ['trim', hull([-3.4, 0.8], [-1, 2.4], [2.4, 2], [4.6, 1])], ['trim', slab(-5, 13.4, 5, 15.4)], ['accent', both(slab(4, 13.4, 5, 15.4))], ['main', box(-0.6, 12, 0.6, 17)], ['dark', box(-2.4, 12, -1.6, 17.4)]],
+      side: [...skids(84, 128, 59, 48, 94, 116), ['main', poly([24, 31], [18, 10], [25, 10], [38, 29])], ['trim', slab(12, 8, 32, 11)], ['main', eggSide], ['trim', cut(eggSide, (x) => (x > 40 && x < 47) || (x > 54 && x < 61) || (x > 78 && x < 86))], ['trim', cut(eggSide, (x, y) => y > 45 && x > 86)],
+        ['trim', body([78, 20, 24], [88, 11.5, 24], [104, 10.5, 24], [114, 16, 24], [117, 19, 24])], ...mast(100, 6, 11), ['glass', cut(eggSide, (x, y) => x > 116 && y < 45 && y > 20)], ['glass', cut(ell(105, 30, 8, 8.5), (x) => x > 98)], ['glass', cut(ell(94, 30, 6, 7.5), (x) => x < 96)], ['shade', any(line(97, 19, 97, 48, 0.9), line(114.6, 18, 114.6, 50, 0.9))], ['dark', slab(76, 27, 81, 30.5)], ['light', ell(133, 46, 1.4)]], hub: [100, 5, 52], tail: [24, 27, 8] },
+  { id: 'seahawk', name: 'SEAHAWK', family: 'COAST GUARD', stats: GUARD, voice: 'heavy', about: 'The biggest ship in the hangar. Fast, but it needs room to turn.', lamp: [[0, 24.4], [3, 7]], rotor: { n: 4, R: 20, w: 1.7 },
+    paints: [['CUTTER WHITE', '#f2f3f0', '#ee5a24', '#1f3f8c', { side: [['accent', words('COAST GUARD', 82, 37)]] }], ['NAVY GREY', '#8d99a8', '#3a4658', '#f0c040', { side: [['accent', words('NAVY', 90, 37)]] }], ['ARMY GREEN', '#66743c', '#3a4426', '#1c2018', { side: [['accent', words('ARMY', 90, 37)]] }], ['DESERT GOLD', '#e8a82c', '#1f2c44', '#f2f3f0', { side: [['accent', words('RESCUE', 88, 37)]] }]],
+      top: [['metal', slab(-9, -4.2, 9, -2)], ['dark', both(ell(7.2, -8, 0.9, 1.8))], ['main', both(ell(9.4, -3.2, 1.7, 5.4))], ['trim', both(cut(ell(9.4, -3.2, 1.7, 5.4), (x, y) => y < -6))], ['main', slab(-8, 18.6, 8, 22)], ['trim', both(slab(6.3, 18.6, 8, 22))], ['main', hawk], ['dark', cut(hawk, (x, y) => y < -15.6)],
+        ['glass', cut(hawk, (x, y) => y > -14.8 && y < -11 && Math.abs(x) > 0.5)], ['trim', cut(hawk, (x, y) => y + Math.abs(x) * 0.35 > 5.6 && y + Math.abs(x) * 0.35 < 10)], ['accent', cut(hawk, (x, y) => y + Math.abs(x) * 0.35 > 10.6 && y + Math.abs(x) * 0.35 < 11.8)],
+        ['metal', both(hull2(3.1, [-7, 1], [-5, 1.7], [3, 1.7], [6, 1]))], ['dark', both(ell(3.1, -6.6, 1.1, 0.9))], ['main', hull([-8, 1], [-4, 1.9], [5, 1.8], [8, 1])], ['dark', both(ell(3.1, 5.6, 1, 0.9))], ['main', box(-0.8, 18, 0.8, 24)], ['dark', box(1.7, 19, 2.6, 24.6)]],
+      side: [...wheel(124, 56, 4), ['metal', line(122, 48, 124, 56, 2)], ['metal', line(46, 38, 40, 57, 1.8)], ...wheel(40, 57, 3), ['main', poly([10, 32], [2, 6], [12, 6], [30, 28])], ['trim', poly([4.2, 13], [2, 6], [12, 6], [16.5, 13])], ['main', slab(8, 31, 30, 34)], ['main', hawkSide], ['trim', cut(hawkSide, (x, y) => x - (50 - y) * 0.5 > 62 && x - (50 - y) * 0.5 < 73)], ['accent', cut(hawkSide, (x, y) => x - (50 - y) * 0.5 > 57.5 && x - (50 - y) * 0.5 < 60)],
+        ['main', body([70, 17, 22], [80, 10, 22], [108, 9, 22], [120, 14, 22], [126, 19, 22])], ['dark', ell(121, 16.5, 2.4, 2.8)], ['metal', slab(76, 12.5, 82, 16.5)], ...mast(98, 4, 10), ['dark', cut(hawkSide, (x) => x > 150)], ['glass', cut(hawkSide, (x, y) => x > 137 && x < 149 && y < 37)], ['glass', cut(hawkSide, (x, y) => x > 127 && x < 134.5 && y > 24 && y < 35)],
+        ['glass', slab(101, 24, 109, 31)], ['glass', slab(89, 24, 97, 31)], ['shade', any(line(112, 20, 112, 49, 0.9), line(86, 20, 86, 49, 0.9), line(125.5, 21, 125.5, 49, 0.9))], ['main', body([84, 46, 47], [88, 43.5, 50], [112, 43.5, 50], [118, 46, 47.5])], ['trim', cut(body([84, 46, 47], [88, 43.5, 50], [112, 43.5, 50], [118, 46, 47.5]), (x) => x > 110)], ['metal', line(110, 14, 116, 21, 1.4)], ['accent', words('6048', 32, 28)], ['light', ell(140, 49, 1.4)]], hub: [98, 3, 78], tail: [8, 10, 12] },
+  { id: 'dolphin', name: 'DOLPHIN', family: 'COAST GUARD', stats: GUARD, voice: 'fan', about: 'First class air travel, with a quiet fan in the tail.', lamp: [[0, 23.4], [3, 7]], rotor: { n: 4, R: 17, w: 1.2 },
+    paints: [['EXECUTIVE', '#f4f4f0', '#24427c', '#d8a840'], ['BURGUNDY', '#7c1f38', '#e8dcc4', '#d8a840'], ['SEA RESCUE', '#e8432a', '#f4f4f0', '#1f2c44', { side: [['trim', words('RESCUE', 80, 39)]] }]],
+      top: [['trim', slab(-7, 15, 7, 17.4)], ['main', both(slab(6, 13.6, 7.4, 19))], ['main', dolphin], ['trim', cut(dolphin, (x, y) => y - Math.abs(x) * 0.5 > 3 && y - Math.abs(x) * 0.5 < 6.4)], ['dark', cut(dolphin, (x, y) => y < -13)], ['glass', cut(dolphin, (x, y) => y > -12.4 && y < -7.4 && Math.abs(x) > 0.5)], ['glass', cut(dolphin, (x, y) => y > -6.4 && y < -2 && Math.abs(x) > 3.8)],
+        ['trim', hull([-5.6, 0.8], [-2, 2.7], [3, 2.6], [7, 1])], ['dark', both(ell(1.5, 5, 0.8, 1.2))], ['accent', box(-0.8, 17, 0.8, 23)], ['main', cut(dolphin, (x, y) => y > 18.6 && Math.abs(x) > 0.8)]],
+      side: [...wheel(132, 55, 3.2), ['metal', line(131, 48, 132, 55, 1.6)], ...wheel(84, 55, 3.6), ['metal', line(86, 47, 84, 55, 1.8)], ['main', poly([8, 30], [2, 6], [12, 6], [30, 27])], ['main', ell(18, 31, 11, 10.5)], ['main', dolphinSide], ['dark', ell(18, 31, 7.2)], ['metal', ring(18, 31, 7.2, 1.4)], ['metal', any(line(11.5, 31, 24.5, 31, 0.9), line(18, 24.5, 18, 37.5, 0.9), line(13.4, 26.4, 22.6, 35.6, 0.9), line(22.6, 26.4, 13.4, 35.6, 0.9))], ['metal', ell(18, 31, 1.8)],
+        ['trim', cut(dolphinSide, (x, y) => x - (50 - y) * 0.7 > 60 && x - (50 - y) * 0.7 < 72)], ['trim', words('N41GC', 41, 28)], ['accent', slab(36, 24, 39.5, 37)], ['trim', body([68, 21, 24], [80, 11.5, 24], [102, 10.5, 24], [114, 16, 24], [120, 20, 24])], ['dark', slab(76, 15, 82, 18.5)], ...mast(98, 5, 11), ['dark', cut(dolphinSide, (x) => x > 146)], ['glass', cut(dolphinSide, (x, y) => x > 122 && x < 145 && y < 39)], ['glass', slab(108, 23.5, 119, 34)], ['glass', slab(94, 23.5, 104.5, 34)], ['shade', any(line(106, 19, 106, 49, 0.9), line(120.6, 21, 120.6, 49, 0.9), line(92, 19, 92, 49, 0.9))], ['light', ell(144, 46.5, 1.4)]], hub: [98, 4, 68] },
+  { id: 'channel5', name: 'CHANNEL 5', family: 'NEWS CHOPPER', stats: NEWS, voice: 'chop', about: 'Live from the scene since 1983. Film at eleven.', lamp: [[0, 22], [6, 11]], rotor: { n: 3, R: 17, w: 1.5 },
+    paints: [['SUNSET', '#f4efe0', '#ec6a24', '#a8283c'], ['PRIME TIME', '#24386e', '#f0b030', '#e8503c'], ['SEVENTIES', '#6e3a24', '#f0a030', '#f4e4b8']],
+      top: [['metal', both(box(5.9, -8.8, 6.9, 6.4))], ['metal', slab(-6, -5, 6, -4.1)], ['metal', slab(-6, 2.4, 6, 3.3)], ['main', slab(-5.4, 12.6, 5.4, 14.8)], ['trim', both(slab(4, 12.6, 5.4, 14.8))], ['main', star], ['trim', cut(star, (x, y) => Math.abs(x) > 2.4 && Math.abs(x) < 3.5 && y > -5)], ['accent', cut(star, (x, y) => Math.abs(x) >= 3.5 && Math.abs(x) < 4.6 && y > -5)], ['trim', cut(star, (x, y) => y > 9 && y < 10.8)], ['accent', cut(star, (x, y) => y > 10.8 && y < 12)],
+        ['glass', cut(star, (x, y) => y < -5.6 && y > -12 && Math.abs(x) > 0.5)], ['main', hull([-4.6, 1], [-2, 2.3], [3, 2.2], [6.6, 1])], ['dark', both(ell(1.2, 5, 0.7, 1.1))], ['dark', ell(-3, -13, 2)], ['glass', ell(-3, -13.6, 1)], ['metal', line(3.4, 4, 5.4, 8, 0.9)], ['main', box(-0.6, 15.6, 0.6, 21.6)], ['dark', box(1.5, 16, 2.4, 21.8)]],
+      side: [...skids(82, 130, 60, 48, 92, 118), ['main', poly([16, 31], [6, 10], [13, 10], [28, 28])], ['trim', poly([8.4, 15], [6, 10], [13, 10], [16.6, 15])], ['accent', poly([10.3, 19], [8.4, 15], [16.6, 15], [19.6, 19])], ['main', poly([14, 31], [10, 43], [15, 43], [26, 33])], ['main', starSide],
+        ['trim', cut(starSide, (x, y) => { const s = y - (x < 80 ? 27.5 + (80 - x) * 0.02 : 27.5 + (x - 80) * 0.36); return x < 117 && s > 0 && s < 3; })], ['accent', cut(starSide, (x, y) => { const s = y - (x < 80 ? 27.5 + (80 - x) * 0.02 : 27.5 + (x - 80) * 0.36); return x < 117 && s >= 3 && s < 6; })], ['trim', cut(starSide, (x, y) => x < 128 && x > 78 && y > 46.5)],
+        ['main', body([72, 21, 24], [84, 12.5, 24], [100, 11.5, 24], [112, 16, 24], [117, 20, 24])], ['dark', slab(74, 17, 80, 20.5)], ...mast(97, 6, 12), ['glass', cut(starSide, (x, y) => x > 118 && y < 42 && y > 21)], ['glass', cut(starSide, (x, y) => x > 102 && x < 115.5 && y > 21.5 && y < 33)], ['shade', any(line(100.6, 19, 100.6, 50, 0.9), line(116.8, 20, 116.8, 50, 0.9))], ['accent', words('NEWS 5', 74, 23)], ['main', cut(starSide, (x) => x > 28 && x < 53)], ['accent', words('N85TV', 30, 28)], ['dark', ell(134, 53, 4.6)], ['glass', ell(136, 53, 2.2)], ['metal', line(130, 48, 133, 51, 2)], ['metal', line(66, 27, 60, 12, 1.1)], ['light', ell(60, 12, 1.4)]], hub: [97, 5, 66], tail: [13, 27, 9] },
+  { id: 'nightline', name: 'NIGHTLINE', family: 'NEWS CHOPPER', stats: NEWS, voice: 'smooth', about: 'The private jet of helicopters. No one asks who is on board.', lamp: [[0, 22.4], [1, 7]], rotor: { n: 2, R: 18, w: 1.9 },
+    paints: [['CHAIRMAN', '#f2f2ee', '#3a4c7c', '#d8a840'], ['FEDERAL', '#1c2a5a', '#f4f1e8', '#f2b42c', { side: [['trim', words('FEDERAL', 62, 27)]] }], ['BLACKOUT', '#23252d', '#2f323c', '#41444f', { glass: 'dark' }]],
+      top: [['main', both(hull2(6.8, [-1, 0.6], [1, 2.2], [6, 2.2], [9, 1]))], ['trim', both(box(8, 1.6, 9, 6.6))], ['main', slab(-6, 13.4, 6, 15.8)], ['trim', both(slab(5.4, 11.8, 6.6, 17.4))], ['main', wolf], ['trim', cut(wolf, (x, y) => Math.abs(x) > 1.6 && Math.abs(x) < 2.6 && y > -4)], ['accent', cut(wolf, (x, y) => y < -15.4)], ['accent', cut(wolf, (x, y) => y > 18)], ['glass', cut(wolf, (x, y) => y > -13.4 && y < -6 && Math.abs(x) > 0.45)], ['glass', cut(wolf, (x, y) => y > -5 && y < -1 && Math.abs(x) > 3.5)],
+        ['main', hull([-6, 0.6], [-2, 2.4], [4, 2.3], [8, 0.9])], ['dark', both(ell(1.8, -4.4, 0.7, 1.4))], ['dark', both(ell(1.4, 6, 0.7, 1.2))], ['dark', ell(0, -17, 1.1)], ['dark', box(1.5, 17.4, 2.4, 23)]],
+      side: [...wheel(132, 55, 3), ['metal', line(131, 46, 132, 55, 1.6)], ...wheel(80, 55, 3.4), ['metal', line(82, 46, 80, 55, 1.8)], ['main', poly([12, 30], [0, 6], [9, 6], [28, 27])], ['accent', poly([3, 12], [0, 6], [9, 6], [14, 12])], ['main', poly([14, 30], [4, 42], [10, 42], [28, 32])], ['main', wolfSide], ['trim', cut(wolfSide, (x, y) => { const s = y - 36 - Math.max(0, x - 110) * 0.14; return s > 0 && s < 2.6; })], ['accent', cut(wolfSide, (x, y) => { const s = y - 39.6 - Math.max(0, x - 110) * 0.08; return s > 0 && s < 1.4 && x > 60; })],
+        ['main', body([64, 22, 25], [80, 11.5, 25], [102, 10.5, 25], [116, 16, 25], [124, 21.5, 25])], ['dark', slab(108, 14.5, 113, 19)], ['dark', slab(70, 15.5, 76, 19.5)], ...mast(96, 5, 11), ['main', body([62, 42, 43], [70, 39.5, 48], [92, 39.5, 48], [100, 43, 44])], ['trim', cut(body([62, 42, 43], [70, 39.5, 48], [92, 39.5, 48], [100, 43, 44]), (x, y) => y > 42.4 && y < 44.2)], ['glass', cut(wolfSide, (x, y) => x > 121 && x < 142 && y < 36)], ['glass', slab(107, 23, 118, 32)], ['glass', slab(93, 23, 103.5, 32)], ['shade', any(line(105.2, 20, 105.2, 47, 0.9), line(119.6, 21, 119.6, 48, 0.9))], ['dark', ell(150, 47, 3.2)], ['glass', ell(151.4, 47, 1.5)], ['trim', words('N1VP', 34, 27)]], hub: [96, 4, 70], tail: [9, 23, 9.5] },
+  { id: 'bubble', name: 'BUBBLE', family: 'VINTAGE 1960S', stats: VINTAGE, voice: 'piston', about: 'All window, no roof. Turns on a dime.', lamp: [[0, 23], [12, 27]], rotor: { n: 2, R: 17, w: 1.9, bar: 6 },
+    paints: [['CROP DUSTER', '#f0c030', '#c83a2c', '#f4f1e8'], ['COUNTY FAIR', '#4a8ac8', '#f4f1e8', '#d8342e'], ['FIELD MEDIC', '#66743c', '#e8dcb0', '#f0c030', { side: [['main', body([84, 53, 54], [90, 50, 58], [124, 50, 58], [132, 53, 55])], ...cross(108, 54, 2)], top: [['main', both(hull2(9.4, [-9, 0.6], [-7, 1.7], [6, 1.7], [8, 0.8]))], ['white', both(slab(7.8, -3, 11, 1))], ['aid', both(any(slab(8.9, -2.6, 9.9, 0.6), slab(8, -1.5, 10.8, -0.5)))]] }]],
+      top: vintageTop([['metal', both(box(6.9, -11, 8, 8.4))], ['metal', both(line(7.4, -10.8, 6.6, -12.4, 1.1))], ['metal', slab(-7.4, -6, 7.4, -5)], ['metal', slab(-7.4, 3, 7.4, 4)]]),
+      side: vintageSide([['metal', line(94, 44, 86, 60, 1.7)], ['metal', line(112, 46, 122, 60, 1.7)], ['metal', line(94, 48, 118, 48, 1.4)], ['metal', any(line(76, 60, 136, 60, 2), line(136, 60, 142, 55, 2))]]), hub: [98, 6, 66], tail: [15, 23, 9.5] },
+  { id: 'hopper', name: 'LAKE HOPPER', family: 'VINTAGE 1960S', stats: VINTAGE, voice: 'piston', floats: true, about: 'Big floats, so any lake is a landing pad.', lamp: [[0, 23], [12, 27]], rotor: { n: 2, R: 17, w: 1.9, bar: 6 },
+    paints: [['LIFEGUARD', '#d8402c', '#f4f1e8', '#e8c040'], ['MALLARD', '#2a8a6a', '#f4f1e8', '#f0a030'], ['MARINA', '#e87a24', '#24386e', '#f4f1e8']],
+      top: vintageTop([['metal', slab(-7.4, -6, 7.4, -5)], ['metal', slab(-7.4, 3, 7.4, 4)], ['trim', both(hull2(7.6, [-14, 0.5], [-12, 1.8], [-6, 2.3], [6, 2.1], [11, 1]))], ['accent', both(cut(hull2(7.6, [-14, 0.5], [-12, 1.8], [-6, 2.3], [6, 2.1], [11, 1]), (x, y) => y < -10.6))], ['shade', both(slab(5.4, -3, 9.8, -2.4))], ['shade', both(slab(5.4, 1.6, 9.8, 2.2))]]),
+      side: vintageSide([['metal', line(94, 44, 88, 56, 1.7)], ['metal', line(112, 46, 118, 56, 1.7)], ['trim', body([62, 56, 57.5], [70, 53, 62.5], [100, 52.5, 64], [128, 53, 63], [140, 55, 60], [146, 56.5, 58])], ['accent', cut(body([62, 56, 57.5], [70, 53, 62.5], [100, 52.5, 64], [128, 53, 63], [140, 55, 60], [146, 56.5, 58]), (x) => x > 130)], ['shade', any(line(84, 53, 84, 63, 0.9), line(106, 53, 106, 64, 0.9))]]), hub: [98, 6, 66], tail: [15, 23, 9.5] },
+  { id: 'arrow', name: 'ARROW', family: 'FUTURISTIC', stats: FUTURE, voice: 'hum', about: 'Polished aluminum and two silent rotors. You hear it after it has gone.', lamp: [[0, 18], [11, 11]], rotor: { n: 3, R: 17, w: 1.1, twin: true, glow: true },
+    paints: [['ALUMINUM', '#a9b3c1', '#7f8ba1', '#38e0f0', { main: ['#39435a', '#66728a', '#a9b3c1', '#dde5ee', '#ffffff'], side: [['shine', cut(dartSide, (x, y) => x < 116 && x > 24 && y > 26.4 + (x - 24) * 0.018 && y < 28 + (x - 24) * 0.018)]], top: [['shine', cut(dart, (x, y) => y > 5 && Math.abs(x) < 0.55)]] }], ['EMBER', '#262a3c', '#4a5070', '#ff5a3c'], ['ULTRAVIOLET', '#7a48c8', '#241c40', '#b8ff50']],
+      top: [['trim', both(poly([3, 0], [11.5, 5], [11.5, 8], [3, 6.4]))], ['accent', both(line(11.4, 4.4, 11.4, 8.4, 1.1))], ['main', dart], ['trim', cut(dart, (x, y) => Math.abs(x) > 3 && y > -4)], ['accent', cut(dart, (x, y) => Math.abs(Math.abs(x) - 2.7) < 0.42 && y > -6)], ['glass', cut(dart, (x, y) => y > -15 && y < -5.4 && Math.abs(x) < 2.6 - Math.max(0, -11 - y) * 0.2)], ['trim', both(poly([1.4, 11], [7.4, 16.4], [7.4, 19], [1.4, 16.6]))], ['accent', both(line(7.3, 16, 7.3, 19.4, 1))], ['trim', ell(0, 0.6, 2.4, 3.6)], ['accent', ell(0, 0.6, 1)], ['light', both(ell(1.1, 17.4, 0.9, 1.6))]],
+      side: [['trim', poly([26, 34], [6, 12], [14, 11], [48, 27])], ['accent', line(6, 11.6, 14, 10.8, 1.6)], ['main', dartSide], ['trim', cut(dartSide, (x, y) => y > 39.5 - Math.max(0, x - 110) * -0.05)], ['accent', cut(dartSide, (x, y) => Math.abs(y - (38.6 + Math.max(0, x - 110) * 0.05)) < 0.8 && x > 30)], ['trim', body([66, 20, 22], [78, 12, 22], [102, 12, 22], [116, 20, 22])], ['accent', slab(84, 14.4, 96, 15.6)], ['dark', slab(91, 1.6, 93.4, 13)], ['metal', slab(87, 7.4, 97.4, 9.4)], ['metal', slab(87, 1, 97.4, 3)], ['glass', cut(dartSide, (x, y) => x > 104 && x < 150 && y < 38 - (150 - x) * 0.05 && y > 20)], ['shade', line(122, 20, 116, 38, 0.9)],
+        ['main', poly([62, 36], [88, 35], [74, 45], [52, 45])], ['accent', line(52, 45, 74, 45, 1.4)], ['light', poly([10, 30], [17, 29.5], [17, 36], [10, 34.5])], ['shade', any(line(60, 24, 60, 40, 0.8), line(100, 20, 98, 40, 0.8))]], hub: [92, 0.6, 62], hub2: [92, 7, 62] },
+  { id: 'skyfan', name: 'SKYFAN', family: 'FUTURISTIC', stats: FUTURE, voice: 'ducts', about: 'No rotor overhead. Two great fans do all the work.', lamp: [[0, 17.4], [16, 7]], rotor: { n: 0, R: 0, fans: [[-12, -1, 6.6], [12, -1, 6.6]], glow: true },
+    paints: [['TANGERINE', '#f0a02c', '#2c3044', '#50e8ff'], ['MEDEVAC', '#e8ecf2', '#d8343c', '#50e8ff'], ['JADE', '#2c8a78', '#1c2434', '#f0ff60']],
+      top: [['trim', slab(-8, -2.6, 8, 0.8)], ['dark', both(ell(12, -1, 7))], ['main', both(ring(12, -1, 7.2, 2.2))], ['accent', both(cut(ring(12, -1, 7.2, 2.2), (x, y) => y < -6.6 || y > 4.6))], ['main', pod], ['trim', cut(pod, (x, y) => Math.abs(x) < 1.7 && y > -4)], ['trim', cut(pod, (x, y) => y > 10)], ['glass', cut(pod, (x, y) => y > -13.6 && y < -5.4 && Math.abs(x) > 0.4)], ['accent', cut(pod, (x, y) => Math.abs(y - 3) < 0.6 && Math.abs(x) > 1.7)], ['main', both(poly([1.2, 11], [7, 15], [7, 18], [1.2, 16]))], ['accent', both(line(6.9, 14.6, 6.9, 18.2, 1))], ['light', both(ell(1, 17, 0.8, 1.3))], ['light', slab(-0.6, 4.6, 0.6, 5.8)]],
+      side: [...wheel(122, 55, 3.2), ['metal', line(120, 47, 122, 55, 1.8)], ...wheel(58, 55, 3.6), ['metal', line(60, 44, 58, 55, 1.8)], ['main', poly([34, 30], [12, 8], [22, 7], [56, 23])], ['accent', line(12, 8, 22, 7, 1.8)], ['main', podSide], ['trim', cut(podSide, (x, y) => y > 41 || x < 36)], ['accent', cut(podSide, (x, y) => Math.abs(y - 40.2) < 0.8 && x > 36)], ['glass', cut(podSide, (x, y) => x > 108 && x < 142 && y < 37 && y > 19)], ['shade', line(124, 20, 120, 38, 0.9)], ['light', poly([14, 30], [23, 29.5], [23, 36], [14, 34.5])],
+        ['trim', slab(68, 28, 100, 31)], ['main', body([58, 25, 34], [64, 23, 37], [102, 23, 37], [108, 25, 34])], ['accent', cut(body([58, 25, 34], [64, 23, 37], [102, 23, 37], [108, 25, 34]), (x, y) => y > 33.4 && y < 35)], ['dark', slab(64, 21.4, 102, 23.4)], ['trim', cut(body([58, 25, 34], [64, 23, 37], [102, 23, 37], [108, 25, 34]), (x) => x < 62 || x > 104)], ['shade', any(line(74, 23, 74, 37, 0.8), line(92, 23, 92, 37, 0.8))], ['light', ell(144, 43, 1.3)]] },
+  { id: 'saucer', name: 'SAUCER', family: 'UNIDENTIFIED', stats: UFO, voice: 'saucer', secret: true, about: 'Owner unknown. The seat is very small and still warm.', rotor: { n: 0, R: 0 }, ufo: { lights: 10, R: 11.2, dome: 5 },
+    paints: [['ROSWELL', '#a8b0c4', '#6a7290', '#7cff6a'], ['GOLDEN AGE', '#c8a04c', '#7a5a28', '#ff6adc'], ['DARK SIDE', '#48506c', '#2a2e44', '#ff5a3c']],
+      top: [['main', ell(0, 0, 14)], ['trim', ell(0, 0, 9.4)], ['main', ell(0, 0, 7.6)], ['glow', ell(0, 0, 5)], ['shade', ring(0, 0, 12.4, 0.7)]],
+      side: [['light', cut(ell(90, 58, 26, 4), () => false)], ['trim', ell(90, 47, 26, 7)], ['accent', ell(90, 51.6, 13, 2.8)], ['main', ell(90, 40, 66, 10.5)], ['trim', cut(ell(90, 40, 66, 10.5), (x, y) => y > 39.4 && y < 44.4)], ['main', ell(90, 32, 34, 6.4)], ['glow', cut(ell(90, 30, 19, 20), (x, y) => y < 31)], ['shade', cut(ell(90, 31, 5, 7), (x, y) => y < 31 && y > 22)], ['shade', cut(ell(90, 20.6, 4.4, 4), () => true)], ...[34, 48, 62, 76, 90, 104, 118, 132, 146].map((x, i) => [i % 3 === 0 ? 'light' : i % 3 === 1 ? 'accent' : 'red', ell(x, 42, 2)]), ['metal', any(line(90, 10, 90, 4, 1), ell(90, 4, 1.4))]] },
+  { id: 'triangle', name: 'BLACK TRIANGLE', family: 'UNIDENTIFIED', stats: UFO, voice: 'drone', secret: true, about: 'Three lights, a low hum, no records. You saw nothing.', rotor: { n: 0, R: 0 }, ufo: { corners: [[0, -13.4], [-12.4, 9.4], [12.4, 9.4]], core: 3.4 },
+    paints: [['NO COMMENT', '#24262f', '#15161d', '#fff0c0'], ['COLD FRONT', '#2c3a52', '#18202f', '#7ce8ff'], ['REDACTED', '#3a2030', '#1e1018', '#ff6a50']],
+      top: [['main', tri(17.4)], ['trim', tri(13.6)], ['main', tri(12.2)], ['shade', any(line(0, 0, 0, -15, 0.8), line(0, 0, -13, 9, 0.8), line(0, 0, 13, 9, 0.8))], ['trim', ell(0, 1.4, 5)]],
+      side: [['trim', body([22, 41, 42], [40, 39, 47], [142, 39, 47], [160, 41, 42])], ['main', body([18, 38.6, 41.6], [60, 33, 42], [120, 33, 42], [164, 38.6, 41.6])], ['shade', any(line(66, 33, 58, 42, 0.8), line(114, 33, 122, 42, 0.8), line(18, 40.4, 164, 40.4, 0.8))], ['light', ell(34, 45.4, 4, 2.2)], ['light', ell(148, 45.4, 4, 2.2)], ['accent', ell(91, 47.4, 13, 3.6)], ['light', ell(91, 47.2, 8, 2.2)]] },
+].map((m) => ({ ...m, paints: m.paints.map(([name, main, trim, accent, more = {}]) => ({ name, colors: [main, trim, accent], ...more })) }));
+function hull2(cx, ...rows) { const h = hull(...rows); return (x, y) => h(x - cx, y); }
+/** A triangle with rounded corners, nose up. */
+function tri(R) { const k = R / 17.4; return (x, y) => { const a = Math.abs(x), v = y / k, u = a / k, d = Math.max(v - 11.6, u * 0.866 - v * 0.5 - 8.6 + 0.8); if (d > 0) return null; if (v < -14.8 || (u > 13.6 && v > 9 && u - 13.6 + (v - 9) > 1.6)) return null; return [x / 17, y / 17]; }; }
+/** Whatever is under there. */
+const TARP = { paints: [{ colors: ['#8a7c58', '#6c6044', '#c8b888'] }], side: (() => {
+  const cover = body([18, 66, 69], [30, 47, 69], [48, 41, 69], [66, 25, 69], [84, 19, 69], [104, 22, 69], [120, 36, 69], [140, 42, 69], [154, 52, 69], [162, 66, 69]);
+  return [['main', cover], ['trim', cut(cover, (x, y) => y > 65)], ['shade', any(line(48, 42, 38, 68, 1.4), line(66, 28, 60, 68, 1.6), line(84, 20, 88, 68, 1.2), line(104, 24, 114, 68, 1.6), line(122, 38, 136, 68, 1.4), line(142, 44, 152, 68, 1.2))], ['light', any(...[24, 44, 64, 84, 104, 124, 144, 158].map((x) => ell(x, 67, 0.9)))], ['accent', any(line(30, 52, 74, 48, 1), line(74, 48, 118, 50, 1), line(118, 50, 154, 55, 1), line(74, 22, 74, 68, 1), line(118, 36, 118, 68, 1))]];
+})() };
+function vintageTop(gear) {
+  const bar = []; for (let i = 0; i < 6; i++) { const y0 = 5 + i * 2.6, y1 = y0 + 2.6, w = (y) => 2.5 - (y - 5) * 0.115; bar.push(line(-w(y0), y0, w(y1), y1, 0.6)); }
+  return [...gear, ['metal', any(...bar)], ['main', both(line(2.6, 4, 0.7, 20.6, 1))], ['accent', slab(-4.6, 15.4, 4.6, 17)], ['dark', box(1.7, 17.6, 2.6, 23)], ['metal', slab(-3.2, -1, 3.2, 5)], ['dark', ell(0, 3.4, 2.4, 2.2)], ['main', both(ell(4, 1.4, 1.9, 3.6))], ['trim', both(slab(2.6, 0.9, 5.7, 2))],
+    ['glass', ell(0, -7, 5.4, 5.8)], ['shade', any(line(0, -12.6, 0, -4.6, 0.7))], ['dark', both(ell(2.1, -4.4, 1.3, 1.1))], ['main', cut(ell(0, -7, 5.4, 5.8), (x, y) => y > -2.9)]];
+}
+function vintageSide(gear) {
+  return [['metal', lattice(88, 27, 40, 14, 22, 26, 9)], ['metal', line(14, 26, 24, 40, 1.2)], ['accent', poly([20, 24], [12, 24], [10, 32], [17, 32])], ['trim', slab(26, 21.6, 38, 24)], ...gear, ['metal', slab(86, 28, 104, 44)], ['dark', any(slab(88, 33, 102, 35), slab(88, 37, 102, 39), slab(88, 41, 102, 43))], ['metal', line(98, 14, 98, 30, 3)], ['main', ell(90, 22, 11, 6.4)], ['trim', cut(ell(90, 22, 11, 6.4), (x) => x > 87 && x < 91)],
+    ['dark', slab(95.6, 9, 100.4, 16)], ['metal', slab(92, 6.6, 104, 9)], ['glass', ell(120, 34, 17, 15.6)], ['main', cut(ell(120, 34, 17, 15.6), (x, y) => y > 44 || x < 106.5)], ['metal', line(110, 45, 128, 45, 1.4)], ['dark', any(slab(108, 32, 110.4, 44), slab(108, 41.6, 117, 44))], ['pilot', any(ell(113.6, 28.6, 2.8), slab(111, 31.6, 116.4, 41), line(115, 34, 122, 37, 1.6), line(115, 41, 122, 44, 2.2))], ['trim', cut(ell(113.6, 28, 3.2), (x, y) => y < 28.4)], ['dark', any(line(124, 34, 126, 44, 1.6))], ['shade', line(121, 19, 124, 44, 0.8)], ['light', ell(128, 49, 1.5)]];
+}
+
+// ---- Turning shapes into pixels ----
+const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+/** Five steps from shadow to highlight. Shadows lean violet and highlights lean warm, as painted sprites do. */
+function tones(h) {
+  const c = rgbOf(h), to = (d, t) => c.map((v, i) => Math.round(lerp(v, d[i], t)));
+  return [to([26, 16, 56], 0.62), to([34, 22, 70], 0.34), c, to([255, 236, 190], 0.34), to([255, 252, 236], 0.7)];
+}
+const FIXED = {
+  metal: ['#262a3a', '#4a5064', '#7c8498', '#aab2c2', '#dfe4ec'], dark: ['#12121e', '#1c1e2c', '#2a2e40', '#40465c', '#626a84'], glass: ['#0e3450', '#175a80', '#2f94b8', '#7cd0e4', '#e4fbff'],
+  light: Array(5).fill('#fff6c0'), shine: Array(5).fill('#ffffff'), white: ['#8c93a8', '#c4cad6', '#f4f4f0', '#ffffff', '#ffffff'], aid: Array(5).fill('#1f9a54'), red: Array(5).fill('#ff5040'), pilot: ['#5a2c1c', '#7c4428', '#b8683c', '#d88c54', '#f0b47c'], glow: ['#1c7a58', '#30b878', '#6cf0a0', '#b8ffc8', '#f4fff0'],
+};
+const KINDS = ['main', 'trim', 'accent', ...Object.keys(FIXED)], EDGE = hex('#1a1426');
+function inks(paint) { // every colour a machine can show, five tones per material
+  const own = { main: paint.main ?? tones(paint.colors[0]), trim: tones(paint.colors[1]), accent: tones(paint.colors[2]) };
+  return KINDS.flatMap((k) => (own[k] ?? FIXED[k === 'glass' ? paint.glass ?? 'glass' : k]).map((c) => (typeof c === 'string' ? hex(c) : rgb(...c))));
+}
+const shades = (l) => (l > 0.62 ? 4 : l > 0.24 ? 3 : l > -0.34 ? 2 : l > -0.72 ? 1 : 0); // light comes from the upper left
+/** The top material at a point: fills hit with [material, darker steps, right, down], or returns false. */
+function probe(shapes, u, v, hit) {
+  let on = false;
+  for (const [k, f] of shapes) { const n = f(u, v); if (!n) continue; if (k === 'shade') { if (on) hit[1]++; continue; } on = true; hit[0] = KINDS.indexOf(k); hit[1] = 0; hit[2] = n[0]; hit[3] = n[1]; }
+  return on;
+}
+/** The commonest of up to nine samples decides a pixel, which keeps edges clean without blurring them. */
+function common(ids, n) { let best = 0, top = 0; for (let i = 0; i < n; i++) { let c = 0; for (let j = 0; j < n; j++) if (ids[j] === ids[i]) c++; if (c > top) { top = c; best = ids[i]; } } return best; }
+function outlined(px, w, h) {
+  const o = px.slice();
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (!px[i] && ((x && px[i - 1]) || (x < w - 1 && px[i + 1]) || (y && px[i - w]) || (y < h - 1 && px[i + w]))) o[i] = EDGE; }
+  return o;
+}
+
+const HEADINGS = 32, HS = 53, SIZES = 5; // drawn smaller near the ground, so height reads clearly
+const FINE = 3, SPAN = HS * FINE; // the machine is measured once, finely, then turned to each heading as it is needed
+/** One machine in one paint, drawn on demand and remembered. */
+class Craft {
+  constructor(machine, paint) { this.machine = machine; this.paint = machine.paints[paint]; this.ink = inks(this.paint); this.frames = []; }
+  measure() {
+    const shapes = [...this.machine.top, ...(this.paint.top ?? [])], kind = new Uint8Array(SPAN * SPAN), dark = new Uint8Array(SPAN * SPAN), nx = new Float32Array(SPAN * SPAN), ny = new Float32Array(SPAN * SPAN), hit = [0, 0, 0, 0];
+    for (let j = 0; j < SPAN; j++) for (let i = 0; i < SPAN; i++) if (probe(shapes, (i + 0.5) / FINE - HS / 2, (j + 0.5) / FINE - HS / 2, hit)) { const p = j * SPAN + i; kind[p] = hit[0] + 1; dark[p] = hit[1]; nx[p] = hit[2]; ny[p] = hit[3]; }
+    this.fine = { kind, dark, nx, ny };
+  }
+  /** From above. step: 0 on the ground to SIZES - 1 in the air. */
+  frame(step, heading) {
+    const key = step * HEADINGS + heading; return (this.frames[key] ??= this.turned(0.72 + (0.28 * step) / (SIZES - 1), heading));
+  }
+  /** A small picture for the garage shelf. */
+  get icon() { return (this.tiny ??= this.turned(0.56, HEADINGS / 8)); }
+  turned(size, heading) {
+    if (!this.fine) this.measure();
+    const { kind, dark, nx, ny } = this.fine, a = (heading / HEADINGS) * Math.PI * 2, co = Math.cos(a), si = Math.sin(a), px = new Uint32Array(HS * HS), ids = new Uint8Array(9), c = HS / 2;
+    for (let y = 0; y < HS; y++) for (let x = 0; x < HS; x++) {
+      let n = 0;
+      for (let s = 0; s < 9; s++) {
+        const dx = x + 0.5 + ((s % 3) - 1) / 3 - c, dy = y + 0.5 + (((s / 3) | 0) - 1) / 3 - c, i = Math.floor(((dx * co + dy * si) / size + c) * FINE), j = Math.floor(((-dx * si + dy * co) / size + c) * FINE);
+        if (i < 0 || j < 0 || i >= SPAN || j >= SPAN) continue; const p = j * SPAN + i; if (!kind[p]) continue;
+        const l = -((nx[p] * co - ny[p] * si) * 0.62 + (nx[p] * si + ny[p] * co) * 0.78); ids[n++] = (kind[p] - 1) * 5 + Math.max(0, shades(l) - dark[p]);
+      }
+      if (n >= 4) px[y * HS + x] = this.ink[common(ids, n)];
+    }
+    return outlined(px, HS, HS);
+  }
+  /** From the side, 180 x 72, for the garage. */
+  get portrait() {
+    if (this.face) return this.face; const w = 180, h = 72, shapes = [...this.machine.side, ...(this.paint.side ?? [])], px = new Uint32Array(w * h), ids = new Uint8Array(4), hit = [0, 0, 0, 0];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let n = 0; for (let s = 0; s < 4; s++) if (probe(shapes, x + 0.25 + (s % 2) * 0.5, y + 0.25 + (s >> 1) * 0.5, hit)) ids[n++] = hit[0] * 5 + Math.max(0, shades(-(hit[2] * 0.62 + hit[3] * 0.78)) - hit[1]);
+      if (n >= 2) px[y * w + x] = this.ink[common(ids, n)];
+    }
+    return (this.face = outlined(px, w, h));
+  }
+}
+const made = new Map();
+function craft(machine, paint = 0) { const k = `${machine.id ?? 'tarp'}:${paint}`; if (!made.has(k)) made.set(k, new Craft(machine, paint)); return made.get(k); }
+const machineById = (id) => FLEET.find((m) => m.id === id);
+
+// Which helicopters and paints a player has earned. Knows nothing about drawing, so it can be tested alone.
+
+
+const EARN = {
+  share: 0.8,                                 // of the cities, to win Find Cities
+  deliver: { easy: 5, medium: 6, hard: 8 },   // passengers, to win Passengers
+  streak: 2,                                  // times that many in one run counts as an outstanding flight
+  wins: 5,                                    // wins of one mode for its second helicopter
+  paint: [0, 1, 3, 5],                        // flights won in a helicopter for each of its paints
+  pace: 1.4,                                  // seconds per city on top of a direct flight, for the time to beat
+  wreck: { chance: 0.1, rise: 0.06, again: 0.05 }, // odds of a crash site each flight, rising until it is found
+};
+/** How each machine is earned. best: win the mode five times, or once outstandingly. */
+const RULE = {
+  ranger: {}, bubble: { kind: 'cities', set: 'easy' }, bumblebee: { kind: 'cities', set: 'easy', best: true },
+  channel5: { kind: 'cities', set: 'medium' }, hopper: { kind: 'cities', set: 'medium', best: true }, seahawk: { kind: 'cities', set: 'hard' },
+  dolphin: { kind: 'passenger', set: 'easy' }, nightline: { kind: 'passenger', set: 'medium' }, arrow: { kind: 'passenger', set: 'hard' }, skyfan: { kind: 'passenger', set: 'hard', best: true },
+  saucer: { secret: 'wreck' }, triangle: { secret: 'saucer' },
+};
+const MODE = { cities: 'FIND CITIES', passenger: 'PASSENGERS' };
+const clock = (sec) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+
+class Hangar {
+  /** store: { get(key) => number, set(key, number) }. pack: the current map, for city counts and times. */
+  constructor(store) { this.store = store; }
+  use(pack) { this.pack = pack; }
+  setOf(id) { return this.pack.sets.find((s) => s.id === id); }
+  goal(kind, id) { return kind === 'cities' ? Math.ceil(this.setOf(id).targets.length * EARN.share) : EARN.deliver[id] ?? 6; }
+  /** The time to beat for finding every city: a brisk flight over the average distance between them. */
+  par(id) {
+    const ts = this.setOf(id).targets.map((t) => this.pack.targets[t]); let sum = 0, n = 0;
+    for (const a of ts) for (const b of ts) if (a !== b) { sum += Math.hypot(a.x - b.x, a.y - b.y); n++; }
+    return Math.ceil((ts.length * (sum / n / 118 + 1.9 + EARN.pace)) / 5) * 5;
+  }
+  wins(kind, id) { return this.store.get(`won:${kind}:${id}`); }
+  flown(id) { return this.store.get(`flown:${id}`); }
+  owns(id) {
+    const r = RULE[id]; if (this.store.get(`own:${id}`)) return true; if (r.secret) return false;
+    if (!r.kind) return true; return this.wins(r.kind, r.set) >= (r.best ? EARN.wins : 1);
+  }
+  hasPaint(id, i) { return this.owns(id) && this.flown(id) >= EARN.paint[i]; }
+  get owned() { return FLEET.filter((m) => this.owns(m.id)).length; }
+  /** What the player flies: { machine, paint }. */
+  get choice() {
+    const id = FLEET[this.store.get('craft')]?.id ?? 'ranger', machine = machineById(this.owns(id) ? id : 'ranger'), paint = this.store.get(`paint:${machine.id}`);
+    return { machine, paint: machine.paints[paint] && this.hasPaint(machine.id, paint) ? paint : 0 };
+  }
+  choose(id, paint = 0) { if (!this.hasPaint(id, paint)) return false; this.store.set('craft', FLEET.findIndex((m) => m.id === id)); this.store.set(`paint:${id}`, paint); return true; }
+  /** How to get a helicopter you don't have yet. */
+  hint(id) {
+    const r = RULE[id]; if (r.secret === 'wreck') return 'SOMETHING FELL FROM THE SKY ONE NIGHT. KEEP YOUR EYES ON THE GROUND.';
+    if (r.secret) return this.owns('saucer') ? 'WIN ANY HARD FLIGHT IN THE SAUCER.' : 'NOT EVERY VISITOR CRASHED.';
+    const n = this.goal(r.kind, r.set), level = r.set.toUpperCase();
+    if (!r.best) return r.kind === 'cities' ? `FIND ${n} OF ${this.setOf(r.set).targets.length} CITIES IN FIND CITIES: ${level}.` : `DELIVER ${n} IN PASSENGERS: ${level}.`;
+    const extra = r.kind === 'cities' ? `FIND ALL ${this.setOf(r.set).targets.length} IN UNDER ${clock(this.par(r.set))}` : `DELIVER ${n * EARN.streak} IN ONE GO`;
+    return `WIN ${MODE[r.kind]}: ${level} ${EARN.wins} TIMES (${Math.min(EARN.wins, this.wins(r.kind, r.set))} SO FAR) OR ${extra}.`;
+  }
+  paintHint(id) {
+    const m = machineById(id), i = m.paints.findIndex((_, n) => !this.hasPaint(id, n)); if (i < 0) return '';
+    const n = EARN.paint[i] - this.flown(id); return `NEXT PAINT: WIN ${n} MORE FLIGHT${n > 1 ? 'S' : ''} IN IT.`;
+  }
+  /** Did this flight win its mode? */
+  won({ kind, set, found, total, delivered }) { return kind === 'cities' ? found >= Math.ceil(total * EARN.share) : kind === 'passenger' && delivered >= this.goal(kind, set); }
+  /** Files a finished flight and returns what it unlocked: [{ machine, paint }], where paint 0 is the helicopter itself. */
+  record(flight) {
+    return this.watch(() => {
+      const { kind, set, found, total, delivered, time, id } = flight; if (!this.won(flight)) return;
+      this.store.set(`won:${kind}:${set}`, this.wins(kind, set) + 1); this.store.set(`flown:${id}`, this.flown(id) + 1);
+      const star = kind === 'cities' ? found === total && time < this.par(set) : delivered >= this.goal(kind, set) * EARN.streak;
+      if (star) for (const [m, r] of Object.entries(RULE)) if (r.best && r.kind === kind && r.set === set) this.store.set(`own:${m}`, 1);
+      if (id === 'saucer' && set === 'hard') this.store.set('own:triangle', 1);
+    });
+  }
+  /** Runs a change and reports everything newly earned by it. */
+  watch(change) {
+    const all = () => FLEET.flatMap((m) => m.paints.map((_, i) => (this.hasPaint(m.id, i) ? `${m.id}:${i}` : ''))).filter(Boolean), before = new Set(all()); change();
+    return all().filter((k) => !before.has(k)).map((k) => { const [id, i] = k.split(':'); return { machine: machineById(id), paint: Number(i) }; });
+  }
+  // ---- The crash site ----
+  /** Is there something out there on this flight? Each empty flight makes the next more likely. */
+  wreckToday(rng = Math.random) {
+    const w = EARN.wreck; if (this.owns('saucer')) return rng() < w.again;
+    const quiet = this.store.get('quiet'), here = rng() < w.chance + w.rise * quiet; this.store.set('quiet', here ? quiet : quiet + 1); return here;
+  }
+  foundWreck() { return this.watch(() => { this.store.set('own:saucer', 1); this.store.set('quiet', 0); }); }
+}
+
 // Small synthesised sound chip: no audio files. createSynth() works on any audio context,
 // so sounds can also be rendered offline and measured.
-const WHOPS = 11; // blade passes per second at full rotor speed
+/**
+ * One voice per kind of helicopter. rate: blade passes per second. thump: pitch of each blade's beat. slap: how sharply it cracks.
+ * bright, vol: of the blades. whine, whineVol: the turbine. pops: piston engine firing. hum: an electric or stranger tone (see rotor).
+ */
+const VOICES = {
+  scout: { rate: 11, thump: 62 }, buzz: { rate: 21, thump: 92, slap: 0.65, bright: 1.45, vol: 0.9, whine: 1.45, whineVol: 1.3 },
+  heavy: { rate: 8, thump: 42, slap: 1.25, bright: 0.85, vol: 1.2, whine: 0.72, whineVol: 1.3 }, fan: { rate: 14, thump: 56, slap: 0.6, bright: 0.9, vol: 0.85, whine: 1.7, whineVol: 1.5 },
+  chop: { rate: 9.4, thump: 58, slap: 1.5, bright: 1.15, vol: 0.85 }, smooth: { rate: 12.5, thump: 50, slap: 0.4, bright: 0.7, vol: 0.95, whine: 1.2, whineVol: 0.8 },
+  piston: { rate: 7.4, thump: 54, slap: 0.9, bright: 1.1, vol: 0.95, whine: 0.3, whineVol: 0.5, pops: 5 },
+  hum: { rate: 27, thump: 120, slap: 0.3, bright: 1.6, vol: 0.2, whineVol: 0, hum: { notes: [620, 933], vol: 0.034, rise: 0.35 } }, ducts: { rate: 34, thump: 105, slap: 0.4, bright: 1.5, vol: 0.3, whineVol: 0.3, hum: { notes: [410, 617], vol: 0.034, rise: 0.4 } },
+  saucer: { rate: 6, vol: 0, whineVol: 0, wind: 0.3, hum: { notes: [392, 98], vol: 0.075, rise: 0.5, wail: 0.055, throb: 0.4 } }, drone: { rate: 6, vol: 0, whineVol: 0, wind: 0.3, hum: { notes: [110.6, 220.2], vol: 0.085, rise: 0.12, throb: 0.5 } },
+};
 const SWELL = 0.6; // how much the rotor drifts on a long flight: 0 is one steady note
 
-/** Six turns of a four-blade rotor: a low thump and slap per blade, with air rushing in before the next. No two passes match. */
-function rotorLoop(ctx) {
-  const sr = ctx.sampleRate, T = 1 / WHOPS, n = Math.round(sr * T), passes = 24, buf = ctx.createBuffer(1, n * passes, sr), d = buf.getChannelData(0);
+/** Twenty-four blade passes: a low thump and slap per blade, with air rushing in before the next. No two passes match. */
+function rotorLoop(ctx, { rate, thump: beat = 62, slap: crack = 1, pops = 0 }) {
+  const sr = ctx.sampleRate, T = 1 / rate, quick = Math.max(1, rate / 11), n = Math.round(sr * T), passes = 24, buf = ctx.createBuffer(1, n * passes, sr), d = buf.getChannelData(0);
   const power = Array.from({ length: passes }, (_, i) => [1, 0.8, 0.94, 0.76][i % 4] * (0.88 + Math.random() * 0.24)), snap = power.map(() => 0.6 + Math.random() * 0.8);
   let low = 0, phase = 0;
   for (let i = 0; i < d.length; i++) {
     const t = (i % n) / sr, k = Math.floor(i / n), hit = Math.min(1, t / 0.004), left = T - t; if (i % n === 0) phase = 0;
-    phase += (2 * Math.PI * (62 + 130 * Math.exp(-t * 34))) / sr;
+    phase += (2 * Math.PI * (beat + 130 * Math.exp(-t * 34 * quick))) / sr;
     low += ((Math.random() * 2 - 1) - low) * 0.24;
-    const thump = Math.sin(phase) * Math.exp(-t * 24), slap = low * 3.2 * snap[k] * Math.exp(-t * 42), rush = low * 1.5 * (t / T) ** 3 * Math.min(1, left / 0.004);
-    d[i] = (thump * 0.55 + slap) * hit * power[k] + rush;
+    const pop = pops ? ((t * pops) / T) % 1 : 0, bang = pops ? Math.sin(pop * 26) * Math.exp(-pop * 5) * (0.2 + 0.12 * snap[k]) : 0;
+    const thump = Math.sin(phase) * Math.exp(-t * 24 * quick), slap = low * 3.2 * crack * snap[k] * Math.exp(-t * 42 * quick), rush = low * 1.5 * (t / T) ** 3 * Math.min(1, left / 0.004);
+    d[i] = (thump * 0.55 + slap) * hit * power[k] + rush + bang;
   }
   return buf;
 }
@@ -441,8 +722,16 @@ function createSynth(ctx, out) {
   const echo = ctx.createDelay(0.5), again = ctx.createGain(), wet = ctx.createGain();
   echo.delayTime.value = 0.13; again.gain.value = 0.28; wet.gain.value = 0.22; bus.connect(out); bus.connect(echo); echo.connect(again).connect(echo); echo.connect(wet).connect(out);
 
-  const blades = ctx.createBufferSource(), tone = ctx.createBiquadFilter(), bladeVol = ctx.createGain();
-  blades.buffer = rotorLoop(ctx); blades.loop = true; tone.type = 'lowpass'; tone.frequency.value = 300; bladeVol.gain.value = 0; blades.connect(tone).connect(bladeVol).connect(out); blades.start();
+  let V = VOICES.scout, blades; const loops = new Map();
+  const tone = ctx.createBiquadFilter(), bladeVol = ctx.createGain();
+  tone.type = 'lowpass'; tone.frequency.value = 300; bladeVol.gain.value = 0; tone.connect(bladeVol).connect(out);
+  /** Changes to another helicopter's sound. */
+  function voice(name) {
+    const next = VOICES[name] ?? VOICES.scout; if (blades && next === V) return; V = next; if (blades) { blades.stop(); blades.disconnect(); }
+    if (!loops.has(V)) loops.set(V, rotorLoop(ctx, V)); blades = ctx.createBufferSource(); blades.buffer = loops.get(V); blades.loop = true; blades.connect(tone); blades.start();
+  }
+  voice('scout');
+  const tones2 = [ctx.createOscillator(), ctx.createOscillator()], humVol = ctx.createGain(); humVol.gain.value = 0; tones2[1].type = 'triangle'; for (const o of tones2) { o.connect(humVol); o.start(); } humVol.connect(out);
   const turbine = ctx.createOscillator(), hiss = ctx.createOscillator(), soft = ctx.createBiquadFilter(), whine = ctx.createGain();
   turbine.type = 'triangle'; hiss.type = 'sine'; soft.type = 'lowpass'; soft.frequency.value = 1500; whine.gain.value = 0; turbine.connect(soft); hiss.connect(soft); soft.connect(whine).connect(out); turbine.start(); hiss.start();
 
@@ -458,11 +747,13 @@ function createSynth(ctx, out) {
     const go = (p, v, lag) => p.setTargetAtTime(v, at, lag), on = Math.min(1, power * 6), move = 0.35 + 0.65 * speed; // audible as soon as the blades move
     const whoop = SWELL * Math.sin(at * 2.9 + 1.4 * Math.sin(at * 0.41)), swell = SWELL * (0.6 * Math.sin(at * 0.83) + 0.4 * Math.sin(at * 0.29 + 2)), gust = SWELL * Math.max(0, Math.sin(at * 0.53) * 0.6 + Math.sin(at * 0.37 + 2) * 0.6);
     go(blades.playbackRate, (0.22 + 0.78 * power + 0.1 * speed * power) * (1 + move * (0.025 * whoop + 0.05 * swell) - 0.1 * bank), 0.05);
-    go(tone.frequency, (320 + 700 * power + 500 * speed) * (1 + move * (0.28 * whoop + 0.22 * swell)) + 900 * bank, 0.08);
-    go(bladeVol.gain, on * (0.2 + 0.1 * power + 0.06 * speed) * (1 + move * (0.2 * whoop + 0.16 * swell) + 0.35 * bank), 0.05);
-    go(turbine.frequency, 90 + 560 * power ** 1.5 + 60 * speed + 26 * swell * power - 45 * bank, 0.1); go(hiss.frequency, 183 + 1135 * power ** 1.5 + 122 * speed + 52 * swell * power - 90 * bank, 0.1);
-    go(whine.gain, on * (0.05 - 0.032 * power), 0.08); // the whine stands out during spin-up, then sits under the blades
-    go(gap.frequency, 420 + 500 * speed + 480 * gust, 0.2); go(wind.gain, power * speed * (0.012 + 0.05 * gust + 0.03 * bank), 0.2);
+    go(tone.frequency, (V.bright ?? 1) * (320 + 700 * power + 500 * speed) * (1 + move * (0.28 * whoop + 0.22 * swell)) + 900 * bank, 0.08);
+    go(bladeVol.gain, (V.vol ?? 1) * on * (0.2 + 0.1 * power + 0.06 * speed) * (1 + move * (0.2 * whoop + 0.16 * swell) + 0.35 * bank), 0.05);
+    const w = V.whine ?? 1; go(turbine.frequency, w * (90 + 560 * power ** 1.5 + 60 * speed + 26 * swell * power - 45 * bank), 0.1); go(hiss.frequency, w * (183 + 1135 * power ** 1.5 + 122 * speed + 52 * swell * power - 90 * bank), 0.1);
+    go(whine.gain, (V.whineVol ?? 1) * on * (0.05 - 0.032 * power), 0.08); // the whine stands out during spin-up, then sits under the blades
+    go(gap.frequency, 420 + 500 * speed + 480 * gust, 0.2); go(wind.gain, (V.wind ?? 1) * power * speed * (0.012 + 0.05 * gust + 0.03 * bank), 0.2);
+    const h = V.hum; go(humVol.gain, h ? h.vol * on * (0.6 + 0.4 * power) * (1 + (h.throb ?? 0) * Math.sin(at * 9.5) + 0.1 * swell) : 0, 0.04);
+    if (h) h.notes.forEach((f, i) => go(tones2[i].frequency, f * (0.35 + 0.65 * power) * (1 + h.rise * speed * 0.5 + (h.wail ?? 0.004) * Math.sin(at * 36 / 1.9) + 0.05 * swell - 0.06 * bank), 0.03));
   }
 
   const envelope = (vol, at, len, attack = 0.004) => { const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(vol, at + attack); g.gain.exponentialRampToValueAtTime(0.0001, at + len); g.connect(bus); return g; };
@@ -489,9 +780,13 @@ function createSynth(ctx, out) {
     board: (t) => { door(t); bell(784, t + 0.36, 0.75, 0.3); bell(622, t + 0.68, 1.1, 0.3); },
     door,
     /** Fare paid: a cash register. */
+    static: (t) => { for (let i = 0; i < 4; i++) puff(t + Math.random() * 0.3, 0.03 + Math.random() * 0.07, 1500 + Math.random() * 2500, 0.4, 'bandpass', 2); note([700 + Math.random() * 900, 300 + Math.random() * 900], t + 0.1, 0.16, 'sine', 0.09); },
+    /** We are not alone. */
+    visitor: (t) => { note([220, 880], t, 0.7, 'sine', 0.2, 0.05); note([880, 440], t + 0.55, 0.6, 'sine', 0.18, 0.05); tune(t + 1.05, [[494, 0.2], [740, 0.2], [622, 0.2], [932, 0.3], [311, 0.8]], 'triangle', 0.24); },
+    unlock: (t) => { tune(t, [[392, 0.1], [523, 0.1], [659, 0.1], [784, 0.16], [659, 0.1], [784, 0.45]], 'square', 0.12); bell(1568, t + 0.55, 0.9, 0.12); },
     fare: (t) => { puff(t, 0.05, 3200, 0.35); puff(t + 0.08, 0.06, 2400, 0.4); for (const [f, d] of [[2093, 0.17], [2637, 0.17], [3136, 0.23]]) bell(f, t + d, 0.6, 0.13); tune(t + 0.2, [[523, 0.07], [784, 0.07], [1047, 0.2]], 'square', 0.07); },
   };
-  return { rotor, play: (name, at = ctx.currentTime + 0.005) => sounds[name](at), names: Object.keys(sounds) };
+  return { rotor, voice, play: (name, at = ctx.currentTime + 0.005) => sounds[name](at), names: Object.keys(sounds) };
 }
 
 let ac, master, synth, on = true;
@@ -502,14 +797,17 @@ function unlock() { // browsers only allow sound after a key press or click
   const Context = window.AudioContext; if (!Context) return;
   ac = new Context(); master = ac.createGain(); master.gain.value = on ? 0.6 : 0;
   const limit = ac.createDynamicsCompressor(); limit.threshold.value = -10; limit.ratio.value = 6; master.connect(limit).connect(ac.destination);
-  synth = createSynth(ac, master);
+  synth = createSynth(ac, master); synth.voice(voiceNow);
 }
 function toggleSound() {
   on = !on; if (master) master.gain.value = on ? 0.6 : 0;
   try { localStorage.setItem('sound', on ? 'on' : 'off'); } catch { /* storage unavailable */ }
 }
+let voiceNow = 'scout';
+/** Picks the sound of the helicopter being flown. */
+function setVoice(name) { voiceNow = name; synth?.voice(name); }
 const engine = (power, speed, bank) => synth?.rotor(power, speed, bank);
-const sfx = Object.fromEntries(['found', 'missed', 'near', 'warn', 'tick', 'select', 'end', 'board', 'door', 'fare'].map((n) => [n, () => synth?.play(n)]));
+const sfx = Object.fromEntries(['found', 'missed', 'near', 'warn', 'tick', 'select', 'end', 'board', 'door', 'fare', 'static', 'visitor', 'unlock'].map((n) => [n, () => synth?.play(n)]));
 
 // Keyboard, mouse, touch and gamepad, reduced to a direction plus one-shot button presses.
 
@@ -582,6 +880,7 @@ class Quality {
 }
 
 // Loads a map pack and draws the scrolling map plus everything that lives on it.
+
 
 
 
@@ -726,20 +1025,51 @@ class World {
       if (x < SW + 40 && y < VIEW_H + 40) f(c.art, Math.round(x), Math.round(y));
     }
   }
-  /** h: x, y, angle, spin (rotor angle), alt 0 on the ground to 1 flying, power 0..1 rotor speed. */
-  helicopter(s, cam, h, fleet) {
-    const { alt = 1, power = 1, spin = 0 } = h, x = Math.round(h.x) - cam.x, y = Math.round(h.y) - cam.y, c = (HS - 1) / 2, lift = Math.round(9 * alt), size = 0.72 + 0.28 * alt, R = 15 * size;
-    const art = fleet[Math.round(alt * (SIZES - 1))][((Math.round((h.angle / (Math.PI * 2)) * HEADINGS) % HEADINGS) + HEADINGS) % HEADINGS], sx = Math.max(1, lift - 2), sy = lift + 1;
-    const blades = (f) => { for (let b = 0; b < 4; b++) { const a = spin + (b * Math.PI) / 2, dx = Math.cos(a), dy = Math.sin(a); for (let r = 2; r < R; r++) f(Math.round(dx * r), Math.round(dy * r), r); } };
-    for (let j = 0; j < HS; j++) for (let i = 0; i < HS; i++) if (art[j * HS + i]) this.shade(s, cam, x + i - c + sx, y + j - c + sy);
-    blades((i, j) => this.shade(s, cam, x + i + sx, y + j + sy));
-    for (let j = 0; j < HS; j++) for (let i = 0; i < HS; i++) { const v = art[j * HS + i]; if (v && y + j - c < VIEW_H) s.dot(x + i - c, y + j - c, v); }
-    const D = (R - 0.5) ** 2, E = (R - 1.9) ** 2;
-    if (power > 0.15) for (let j = -14; j <= 14; j++) for (let i = -14; i <= 14; i++) { const d = i * i + j * j; if (y + j < VIEW_H && d < D) s.blend(x + i, y + j, WHITE, (d > E ? 0.3 : 0.1) * power); }
-    blades((i, j, r) => { if (y + j < VIEW_H) s.blend(x + i, y + j, r > R - 3 ? hex('#ffd84a') : INK, 0.75); });
-    s.rect(x - 1, y - 1, 2, 2, hex('#d3d5da'));
+  /** h: x, y, angle, spin (rotor angle), alt 0 on the ground to 1 flying, power 0..1 rotor speed, craft: what to draw. */
+  helicopter(s, cam, h, ms = 0) {
+    const { alt = 1, power = 1, spin = 0, craft: c } = h, m = c.machine, r = m.rotor, u = m.ufo, bob = u ? alt * power : 0; // visitors never hold quite still
+    const x = Math.round(h.x + bob * 1.8 * Math.sin(ms / 230)) - cam.x, y = Math.round(h.y + bob * 1.4 * Math.sin(ms / 170 + 1)) - cam.y, mid = (HS - 1) / 2, lift = Math.round(9 * alt), size = 0.72 + 0.28 * alt, sx = Math.max(1, lift - 2), sy = lift + 1;
+    const angle = m.id === 'saucer' ? 0 : h.angle + bob * 0.1 * Math.sin(ms / 310), art = c.frame(Math.round(alt * (SIZES - 1)), ((Math.round((angle / (Math.PI * 2)) * HEADINGS) % HEADINGS) + HEADINGS) % HEADINGS), co = Math.cos(angle), si = Math.sin(angle);
+    const at = (px, py) => [x + Math.round((px * co - py * si) * size), y + Math.round((px * si + py * co) * size)], dot = (i, j, col) => { if (j < VIEW_H) s.dot(i, j, col); }, blend = (i, j, col, t) => { if (j < VIEW_H) s.blend(i, j, col, t); };
+    const blades = (cx, cy, R, n, turn, w, f) => { for (let b = 0; b < n; b++) { const a = turn + (b * Math.PI * 2) / n, dx = Math.cos(a), dy = Math.sin(a); for (let q = 2; q < R; q++) for (let e = 0; e < (w > 1.4 ? 2 : 1); e++) f(Math.round(cx + dx * q - dy * e), Math.round(cy + dy * q + dx * e), q > R - 3); } };
+    const each = (f) => { if (r.n) { blades(0, 0, r.R * size, r.n, spin, r.w, f); if (r.twin) blades(0, 0, (r.R - 2) * size, r.n, 0.5 - spin, r.w, f); } for (const [fx, fy, R] of r.fans ?? []) blades((fx * co - fy * si) * size, (fx * si + fy * co) * size, (R - 0.5) * size, 4, fx > 0 ? spin : -spin, 1, f); };
+    for (let j = 0; j < HS; j++) for (let i = 0; i < HS; i++) if (art[j * HS + i]) this.shade(s, cam, x + i - mid + sx, y + j - mid + sy);
+    if (r.n) each((i, j) => this.shade(s, cam, x + i + sx, y + j + sy));
+    for (let j = 0; j < HS; j++) for (let i = 0; i < HS; i++) { const v = art[j * HS + i]; if (v) dot(x + i - mid, y + j - mid, v); }
+    if (m.lamp && ms % 1100 < 130) { const [i, j] = at(...m.lamp[0]); dot(i, j, hex('#ff4a3a')); blend(i + 1, j, hex('#ff4a3a'), 0.5); blend(i - 1, j, hex('#ff4a3a'), 0.5); blend(i, j + 1, hex('#ff4a3a'), 0.5); blend(i, j - 1, hex('#ff4a3a'), 0.5); }
+    if (u) { this.visitor(s, h, ms, x, y, at, dot, blend, size, bob); return; }
+    const tip = r.glow ? hex(c.paint.colors[2]) : hex('#ffd84a');
+    if (r.n && power > 0.15) { const R = r.R * size, D = (R - 0.5) ** 2, E = (R - 1.9) ** 2, n = Math.ceil(R); for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const d = i * i + j * j; if (d < D) blend(x + i, y + j, WHITE, (d > E ? 0.3 : 0.1) * power); } }
+    each((i, j, end) => blend(x + i, y + j, end ? tip : INK, 0.75));
+    if (r.bar) for (const k of [-1, 1]) for (let q = 1; q <= r.bar; q++) blend(x + Math.round(-Math.sin(spin) * q * k), y + Math.round(Math.cos(spin) * q * k), q > r.bar - 2 ? WHITE : INK, 0.9);
+    if (r.n) s.rect(x - 1, y - 1, 2, 2, hex('#d3d5da'));
+  }
+  /** Lights of the machines that did not come from here. */
+  visitor(s, h, ms, x, y, at, dot, blend, size, on) {
+    const u = h.craft.machine.ufo, accent = hex(h.craft.paint.colors[2]), dim = hex('#3a3c50'), lit = on > 0.2;
+    if (u.lights) {
+      for (let i = 0; i < u.lights; i++) { const a = (i / u.lights) * Math.PI * 2 + ms / 2600, px = x + Math.round(Math.cos(a) * u.R * size), py = y + Math.round(Math.sin(a) * u.R * size); dot(px, py, lit ? rainbow(ms / 900 + i / u.lights) : dim); if (lit && (i + Math.floor(ms / 110)) % u.lights < 2) for (const [q, w] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) blend(px + q, py + w, WHITE, 0.6); }
+      const lean = [h.vx / 90 + Math.sin(ms / 230) * 0.9 * on, h.vy / 90 + Math.cos(ms / 270) * 0.9 * on], R = u.dome * size, col = lit ? mix(rainbow(ms / 2400), accent, 0.45) : accent; // the dome tips as it wobbles
+      for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) { const d = Math.hypot(i, j) / R; if (d <= 1) { const g = (i + j) / R; dot(x + Math.round(lean[0]) + i, y + Math.round(lean[1]) + j, g < -0.75 ? WHITE : g < 0.1 ? mix(col, WHITE, 0.45) : g < 0.8 ? col : mix(col, INK, 0.35)); } }
+      return;
+    }
+    const pulse = 0.5 + 0.5 * Math.sin(ms / 420), lamp = (px, py, R, c, t) => { const n = Math.ceil(R) + 3; for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const d = Math.hypot(i, j); if (d <= R) dot(px + i, py + j, d < R * 0.55 ? mix(c, WHITE, 0.75) : c); else if (d < R + 3) blend(px + i, py + j, c, t * (1 - (d - R) / 3)); } };
+    u.corners.forEach((p, i) => { const [a, b] = at(...p); if (lit) lamp(a, b, 1.5, accent, 0.35 + 0.3 * Math.sin(ms / 420 + i * 2.1)); else dot(a, b, dim); });
+    const [a, b] = at(0, 1.4); if (lit) lamp(a, b, u.core * size * (0.85 + 0.15 * pulse), mix(accent, hex('#ff7a3a'), 0.35 * pulse), 0.3 + 0.4 * pulse); else dot(a, b, dim);
+  }
+  /** Something came down here: a scorched furrow, a tilted saucer half in the dirt, smoke, and a light that is still on. */
+  wreck(s, cam, site, ms, c) {
+    const x = Math.round(site.x) - cam.x, y = Math.round(site.y) - cam.y; if (x < -60 || y < -60 || x > SW + 60 || y > VIEW_H + 60) return;
+    const soil = hex('#6b4028'), burnt = hex('#2e1c18'), put = (i, j, v) => { if (j < VIEW_H) s.dot(i, j, v); }, noise = (i, j) => ((i * 73 + j * 151) ^ (i * j)) & 7;
+    for (let q = 4; q < 46; q++) { const w = 7 - q * 0.12, cx = x + q * 0.88, cy = y - q * 0.47; for (let e = -Math.ceil(w); e <= w; e++) { const i = Math.round(cx + e * 0.47), j = Math.round(cy + e * 0.88), n = noise(i, j); if (Math.abs(e) > w - 1.6 ? n < 4 : n < 7) put(i, j, Math.abs(e) > w - 2 ? soil : n < 3 ? soil : burnt); } }
+    const art = c.frame(2, 0), mid = (HS - 1) / 2;
+    for (let j = 0; j < HS; j++) for (let i = 0; i < HS; i++) { const v = art[j * HS + i], a = i - mid, b = j - mid, bury = a * 0.88 - b * 0.47 + noise(i, j) * 0.35; if (!v) continue; const Y = y + Math.round(b * 0.82); if (bury < -8.6) put(x + a, Y, bury < -10.6 ? burnt : soil); else put(x + a, Y, v); }
+    const g = 0.5 + 0.5 * Math.sin(ms / 260), on = Math.sin(ms / 1700) > -0.75 || ms % 190 < 90; if (on) for (let j = -8; j <= 8; j++) for (let i = -8; i <= 8; i++) { const d = Math.hypot(i, j); if (d < 8 && y + j < VIEW_H) s.blend(x + i, y + j, hex('#7cff9a'), (1 - d / 8) * (0.3 + 0.4 * g)); }
+    for (let k = 0; k < 6; k++) { const t = (ms / 2600 + k / 6) % 1, R = 1.5 + t * 4, cx = x - 5 + t * 15 + Math.sin(k * 2 + t * 5) * 2, cy = y - 4 - t * 26; for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) if (Math.hypot(i, j) < R && Math.round(cy) + j < VIEW_H) s.blend(Math.round(cx) + i, Math.round(cy) + j, hex('#4a4a58'), 0.42 * (1 - t)); }
   }
 }
+/** A colour going round the wheel; t from 0 to 1 is one lap. */
+const rainbow = (t) => { const f = (o) => Math.round(150 + 105 * Math.cos((t + o) * Math.PI * 2)); return rgb(f(0), f(0.667), f(0.333)); };
 
 function shield(s, kind, n, x, y) {
   const w = s.width('small', n);
@@ -762,7 +1092,90 @@ function makeCloud(seed) {
   return { w, h, px };
 }
 
+// The garage: browse the fleet, change paint, and see what is still to be earned.
+
+
+
+
+const SHADOW = hex('#080912'), FLOOR = hex('#42465f'), ROPE = hex('#ffd84a');
+const inside = (p, [x, y, w, h], pad = 0) => p && p.x >= x - pad && p.x < x + w + pad && p.y >= y - pad && p.y < y + h + pad;
+
+function createGarage({ screen, input, C, chrome, hangar, sfx }) {
+  let at = 0, paint = 0, moved = 0;
+  const wrap = (text, width) => { const out = ['']; for (const w of text.toUpperCase().split(' ')) { const next = out.at(-1) ? `${out.at(-1)} ${w}` : w; if (screen.width('small', next) > width) out.push(w); else out[out.length - 1] = next; } return out; };
+  const small = (t, x, y, c, align) => screen.text('small', t, x, y, c, { align });
+  function layout() {
+    const mid = (SAFE.l + SW - SAFE.r) >> 1, room = SH - SAFE.b - SAFE.t;
+    if (TALL) {
+      const x = mid - 98, y = SAFE.t + 6 + Math.max(0, (room - 292) >> 1), p = y + 14;
+      return { mid, title: y, bay: [x, p, 196, 86], text: [x + 2, p + 92, 192], bars: [x + 2, p + 136], swatch: (i) => [x + 110 + i * 22, p + 135, 18, 15], pick: [x, p + 157, 196, 18], cell: (i) => [mid - 99 + (i % 6) * 33, p + 182 + Math.floor(i / 6) * 25, 31, 23], back: [x, p + 236, 196, 18] };
+    }
+    const x = mid - 160, y = SAFE.t + Math.max(0, (room - 200) >> 1);
+    return { mid, title: y + 5, bay: [x + 62, y + 16, 196, 86], text: [x + 10, y + 107, 178], bars: [x + 200, y + 107], swatch: (i) => [x + 200 + i * 27, y + 125, 23, 11], pick: [x + 200, y + 140, 110, 14], cell: (i) => [x + 5 + i * 26, y + 158, 24, 22], back: [x + 200, y + 183, 110, 15], keys: [x + 10, y + 186] };
+  }
+  const now = () => FLEET[at];
+  function go(i) { at = (i + FLEET.length) % FLEET.length; const c = hangar.choice; paint = c.machine === now() ? c.paint : 0; moved = 0; }
+  /** Returns true when the player leaves. */
+  function update(dt) {
+    moved += dt; const L = layout(), p = input.click, side = input.take('right') - input.take('left'), n = now().paints.length, turnPaint = input.take('down') - input.take('up');
+    if (side) { go(at + side); sfx.tick(); } if (turnPaint && hangar.owns(now().id)) { paint = (paint + turnPaint + n) % n; sfx.tick(); }
+    if (input.take('pause') || inside(p, L.back)) { sfx.tick(); return true; }
+    if (inside(p, L.bay)) { go(at + (p.x < L.bay[0] + 98 ? -1 : 1)); sfx.tick(); }
+    for (let i = 0; i < FLEET.length; i++) if (inside(p, L.cell(i), 1)) { go(i); sfx.tick(); }
+    if (hangar.owns(now().id)) for (let i = 0; i < n; i++) if (inside(p, L.swatch(i), 2)) { paint = i; sfx.tick(); }
+    if (input.take('go') || inside(p, L.pick)) { if (hangar.choose(now().id, paint)) { sfx.select(); return true; } sfx.warn(); }
+    return false;
+  }
+  /** The hangar bay with one machine in it. look: 'own', 'locked' (in shadow) or 'covered'. */
+  function bay([x, y, w, h], machine, i, look, ms) {
+    for (let j = 0; j < h; j++) screen.rect(x, y + j, w, 1, j > h - 13 ? FLOOR : mix(hex('#22294a'), hex('#33457a'), j / (h - 13)));
+    for (let k = 18; k < w; k += 40) screen.shadeRect(x + k, y, 2, h - 13, SHADOW, 0.22); screen.rect(x, y + h - 13, w, 1, hex('#5e647e'));
+    const c = look === 'covered' ? craft(TARP) : craft(machine, i), art = c.portrait, low = Math.floor(art.findLastIndex(Boolean) / 180), hover = look !== 'covered' && low < 57, own = look === 'own', dx = x + 8, dy = y + (hover ? 7 + (own ? Math.round(Math.sin(ms / 420) * 2) : 0) : h - 10 - low);
+    for (let q = -62; q <= 62; q++) for (let j = -2; j <= 2; j++) if ((q / 62) ** 2 + (j / 2.6) ** 2 <= 1) screen.blend(dx + 90 + q, y + h - 8 + j, SHADOW, hover ? 0.3 : 0.45);
+    const blade = own ? hex('#2c3042') : SHADOW, tip = !own ? SHADOW : machine.rotor.glow ? hex(c.paint.colors[2]) : ROPE;
+    for (let j = 0; j < 72; j++) for (let q = 0; q < 180; q++) { const v = art[j * 180 + q]; if (v) screen.dot(dx + q, dy + j, look === 'locked' ? SHADOW : v); }
+    if (look === 'covered') return;
+    [machine.hub, machine.hub2].forEach((b, k) => { if (!b) return; const [hx, hy, full] = b, R = own ? Math.round(full * (0.35 + 0.65 * Math.abs(Math.cos(ms / 90 + k)))) : full; for (let q = -R; q <= R; q++) { const f = Math.abs(q) / full, Y = Math.round(dy + hy + f * f * 1.5); screen.dot(dx + hx + q, Y, Math.abs(q) > R - 6 ? tip : blade); } if (own) for (let q = -full; q <= full; q++) screen.blend(dx + hx + q, Math.round(dy + hy + (q / full) ** 2 * 1.5), C.white, 0.16); });
+    if (machine.tail) { const [tx, ty, R] = machine.tail, a = own ? ms / 70 : 1.1; if (own) for (let j = -10; j <= 12; j++) for (let q = -12; q <= 12; q++) { const d = Math.hypot(q, j); if (d <= R) screen.blend(dx + tx + q, Math.round(dy + ty) + j, C.white, d > R - 1.2 ? 0.34 : 0.1); } for (let q = -R; q <= R; q++) screen.dot(Math.round(dx + tx + Math.cos(a) * q), Math.round(dy + ty + Math.sin(a) * q), Math.abs(q) > R - 2 ? tip : blade); }
+    if (own && machine.lamp && ms % 1100 < 160) { const [a, b] = machine.lamp[1]; for (let j = -2; j <= 2; j++) for (let q = -2; q <= 2; q++) { const d = Math.hypot(q, j); if (d < 2.6) screen.blend(dx + a + q, dy + b + j, hex('#ff4a3a'), d < 1.2 ? 1 : 0.4); } }
+  }
+  const lookOf = (m) => (hangar.owns(m.id) ? 'own' : m.secret ? 'covered' : 'locked');
+  function button([x, y, w, h], label, on) { screen.panel(x, y, w, h, on ? C.panelHi : C.panel, on ? C.pale : C.panelHi, C.panelLo); small(label, x + (w >> 1), y + ((h - 5) >> 1), on ? C.gold : C.pale, 'center'); }
+  function draw(ms) {
+    const L = layout(), m = now(), look = lookOf(m), own = look === 'own', pick = hangar.choice, ready = hangar.hasPaint(m.id, paint), [bx, by, bw] = L.bay;
+    screen.fill(C.ink); screen.text('big', 'GARAGE', L.bay[0], L.title, chrome, { outline: OUTLINE }); small(`${hangar.owned} OF ${FLEET.length} UNLOCKED`, bx + bw, L.title + 1, C.pale, 'right');
+    bay(L.bay, m, own ? paint : 0, look, ms); if (look === 'covered') screen.text('big', '???', bx + 98, by + 54, C.gold, { align: 'center', outline: OUTLINE });
+    const beat = Math.floor(ms / 400) % 2; for (const s of [-1, 1]) for (let q = 0; q < 6; q++) screen.rect(s < 0 ? bx + 5 + q - beat : bx + bw - 6 - q + beat, by + 43 - q, 1, 1 + q * 2, C.gold);
+    const [x, y, w] = L.text; screen.text('big', look === 'covered' ? '???' : m.name, x, y, own ? C.gold : C.dim, { shadow: C.shadow });
+    const say = !own ? hangar.hint(m.id) : paint && !ready ? hangar.paintHint(m.id) : m.about;
+    small(own ? `${m.family}: ${m.paints[paint].name}${ready ? '' : ' (LOCKED)'}` : look === 'covered' ? 'UNDER A TARP' : `${m.family}: LOCKED`, x, y + 11, own ? C.white : C.red); wrap(say, w).forEach((t, i) => small(t, x, y + 20 + i * 8, own ? C.pale : C.white));
+    const [sx, sy] = L.bars, bar = (name, v, j) => { small(name, sx, sy + j, C.dim); for (let i = 0; i < 10; i++) screen.rect(sx + 34 + i * (TALL ? 6 : 7), sy + j, TALL ? 5 : 6, 5, look === 'covered' ? C.panelLo : i < Math.round(v * 10) ? C.green : C.panel); };
+    bar('SPEED', 0.3 + (m.stats.speed - 1) * 1.4, 0); bar('TURNING', 0.15 + (m.stats.turn - 0.9) * 0.65, 9);
+    if (own) m.paints.forEach((p, i) => { const [a, b, c, d] = L.swatch(i), has = hangar.hasPaint(m.id, i); screen.rect(a - 1, b - 1, c + 2, d + 2, i === paint ? C.gold : C.panelLo); screen.rect(a, b, c, d, hex(p.colors[0])); screen.rect(a, b + d - 5, c, 3, hex(p.colors[1])); screen.rect(a, b + d - 2, c, 2, hex(p.colors[2])); if (!has) { screen.shadeRect(a, b, c, d, SHADOW, 0.62); small('?', a + (c >> 1), b + ((d - 5) >> 1), C.white, 'center'); } });
+    button(L.pick, !own ? 'LOCKED' : !ready ? 'PAINT LOCKED' : pick.machine === m && pick.paint === paint ? 'READY TO FLY' : 'FLY THIS ONE', own && ready);
+    let fresh = 0; // pictures are drawn the first time they are seen, one per frame so nothing stutters
+    FLEET.forEach((f, i) => {
+      const [a, b, c, d] = L.cell(i), l = lookOf(f); screen.rect(a, b, c, d, i === at ? C.gold : f === pick.machine ? C.green : C.panelLo); screen.rect(a + 1, b + 1, c - 2, d - 2, i === at ? C.panelHi : C.panel);
+      if (l === 'covered') { screen.text('big', '?', a + (c >> 1), b + ((d - 7) >> 1), C.dim, { align: 'center' }); return; }
+      const one = craft(f, l === 'own' && f === pick.machine ? pick.paint : 0); if (!one.tiny && fresh++) return;
+      const art = one.icon, n = Math.sqrt(art.length); art.forEach((v, k) => { if (v) { const X = a + (c >> 1) - (n >> 1) + (k % n), Y = b + (d >> 1) - (n >> 1) + Math.floor(k / n); if (X > a && X < a + c - 1 && Y > b && Y < b + d - 1) screen.dot(X, Y, l === 'own' ? v : SHADOW); } });
+    });
+    if (L.keys && !TOUCH) { small('LEFT, RIGHT: BROWSE   UP, DOWN: PAINT', L.keys[0], L.keys[1], C.dim); small('ENTER: FLY   ESC: BACK', L.back[0] + L.back[2], L.keys[1], C.dim, 'right'); } else button(L.back, 'BACK', false);
+  }
+  /** A window announcing something new. */
+  function reward({ machine: m, paint: i }, ms, more) {
+    const mid = (SAFE.l + SW - SAFE.r) >> 1, y = Math.max(SAFE.t + 4, (SH - 150) >> 1), x = mid - 106; screen.shadeRect(0, 0, SW, SH, C.shadow, 0.6); screen.panel(x, y, 212, 150, C.panel, C.gold, C.panelLo);
+    screen.text('big', i ? 'NEW PAINT!' : m.secret ? 'WHAT IS THAT?!' : 'NEW HELICOPTER!', mid, y + 7, chrome, { align: 'center', outline: OUTLINE }); bay([x + 8, y + 20, 196, 86], m, i, 'own', ms);
+    screen.text('big', m.name, mid, y + 111, C.gold, { align: 'center', shadow: C.shadow }); small(i ? `${m.paints[i].name} PAINT IS IN THE GARAGE` : m.secret ? 'IT IS YOURS NOW. LOOK IN THE GARAGE.' : 'IT IS WAITING IN THE GARAGE', mid, y + 123, C.white, 'center');
+    small(`${TOUCH ? 'TAP' : 'ENTER'}: ${more ? 'NEXT' : 'CONTINUE'}`, mid, y + 137, ms % 900 < 600 ? C.gold : C.dim, 'center');
+  }
+  return { update, draw, reward, layout, open: () => go(FLEET.indexOf(hangar.choice.machine)), get shown() { return now(); } };
+}
+
 // Game flow: title, flight, results and free exploration.
+
+
+
 
 
 
@@ -782,30 +1195,45 @@ const C = Object.fromEntries(Object.entries({
 const chrome = (f) => (f < 0.42 ? mix(C.white, hex('#ffe07a'), f / 0.42) : f < 0.5 ? hex('#8a2c1c') : mix(hex('#ff7a2c'), hex('#ffd84a'), (f - 0.5) * 2));
 
 const canvas = document.getElementById('game');
-const screen = new Screen(canvas), input = new Input(canvas), quality = new Quality(), fleet = buildFleet();
+const screen = new Screen(canvas), input = new Input(canvas), quality = new Quality();
 input.onUse = unlock;
 let packs = [], packIndex = 0, pack, world, state = 'loading', ms = 0, showFps = false;
 let heli, look, grey = 0, warned = 0, edge, session, card = 0, pinned = false, confetti = [], menu = 0, choice = 1, geo, rider = null, goodbye = null, showGrid = true, bank = 0, wasNear = false, lastTick = 0, paused = false, best = null;
 let stage = 'fly', stageTime = 0, spot = null, levels = { cities: 0, passenger: 0, practice: 0 }, pauseRow = 0, settings = false, settingsRow = 0, dust = [];
 let known = new Set(); // cities and landmarks named so far on this flight
+let site = null, rewards = [], airtime = 0; // a crash site, if there is one today; things just unlocked; seconds in the air
 
 const store = { get: (k) => { try { return Number(localStorage.getItem(k)) || 0; } catch { return 0; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage unavailable */ } } };
 try { for (const e of EFFECTS) { const v = localStorage.getItem(`fx:${e}`); if (v === 'on' || v === 'off') quality.prefs[e] = v; } } catch { /* storage unavailable */ }
 try { showGrid = localStorage.getItem('fx:grid') !== 'off'; } catch { /* storage unavailable */ }
+const hangar = new Hangar(store), garage = createGarage({ screen, input, C, chrome, hangar, sfx });
 const bestKey = (kind, set) => `best:${pack.id}:${kind === 'cities' ? '' : `${kind}:`}${set.id}`;
 const MODES = [['cities', 'FIND CITIES'], ['passenger', 'PASSENGERS'], ['practice', 'FREE FLY']];
 
 async function usePack(i) {
   packIndex = (i + packs.length) % packs.length; state = 'loading';
-  pack = await loadPack(packs[packIndex]); world = new World(pack); geo = mapFrame(pack); toTitle();
+  pack = await loadPack(packs[packIndex]); world = new World(pack); geo = mapFrame(pack); hangar.use(pack); toTitle();
 }
-function resetHeli(at = pack.start) { heli = { x: at.x, y: at.y, vx: 0, vy: 0, angle: 0, alt: 1, power: 1, spin: 0 }; look = { x: 0, y: 0 }; grey = 0; confetti = []; dust = []; edge = { outside: 0 }; stage = 'fly'; rider = goodbye = null; }
-function toTitle() { state = 'title'; paused = settings = false; startDemo(); engine(0, 0); }
+function resetHeli(at = pack.start, { machine, paint } = hangar.choice) { heli = { x: at.x, y: at.y, vx: 0, vy: 0, angle: 0, alt: 1, power: 1, spin: 0, craft: craft(machine, paint), stats: machine.stats }; look = { x: 0, y: 0 }; grey = 0; confetti = []; dust = []; edge = { outside: 0 }; stage = 'fly'; rider = goodbye = null; }
+function toTitle() { state = 'title'; site = null; paused = settings = false; startDemo(); engine(0, 0); }
 function takeOff() { stage = 'takeoff'; stageTime = 0; heli.alt = heli.power = 0; }
+/** The demo shows off the whole fleet, apart from its secrets. */
+function demoCraft() { const all = FLEET.filter((m) => !m.secret), machine = all[Math.floor(Math.random() * all.length)]; return { machine, paint: Math.floor(Math.random() * machine.paints.length) }; }
+/** Now and then something has crashed out there, somewhere near the way between two places. */
+function hideWreck(places) {
+  site = null; if (!hangar.wreckToday()) return;
+  const clear = Object.values(pack.targets).concat(Object.values(pack.landmarks)).map((t) => ({ x: t.x, y: t.y, gap: 62 })).concat({ x: heli.x, y: heli.y, gap: 160 });
+  for (let n = 0; n < 400 && !site; n++) {
+    const i = Math.floor(Math.random() * places.length), a = places[i], b = places[(i + 1) % places.length], q = 0.25 + Math.random() * 0.5, x = Math.round(a.x + (b.x - a.x) * q + (Math.random() - 0.5) * 90), y = Math.round(a.y + (b.y - a.y) * q + (Math.random() - 0.5) * 90), p = patch(pack, x, y);
+    if (p.wet === 0 && p.inside === 1 && !clear.some((c) => Math.hypot(c.x - x, c.y - y) < c.gap)) site = { x, y };
+  }
+  if (!site) { const p = randomStart(pack, clear); site = { x: Math.round(p.x), y: Math.round(p.y) }; }
+}
+const strange = () => (site && !site.found && stage === 'fly' ? Math.max(0, 1 - Math.hypot(site.x - heli.x, site.y - heli.y) / 190) : 0);
 /** The title screen plays itself: a pilot wanders from city to city behind the menu. */
 function startDemo() {
   session = new Session(pack, pack.sets[Math.floor(Math.random() * pack.sets.length)], { practice: true });
-  known = new Set(); resetHeli(randomStart(pack, session.items.slice(0, 1).map((t) => ({ x: t.x, y: t.y, gap: 150 })))); session.begin(heli); card = 0; takeOff();
+  known = new Set(); resetHeli(randomStart(pack, session.items.slice(0, 1).map((t) => ({ x: t.x, y: t.y, gap: 150 }))), demoCraft()); session.begin(heli); card = 0; takeOff();
 }
 function flyDemo(dt) {
   if (stage !== 'fly') { if (autopilot(dt)) { if (stage === 'landing') startDemo(); else { stage = 'fly'; heli.alt = heli.power = 1; } } grey = 0; return; }
@@ -816,12 +1244,12 @@ function flyDemo(dt) {
 function startGame(kind, set) {
   const passenger = kind === 'passenger'; session = passenger ? new PassengerSession(pack, set) : new Session(pack, set, { practice: kind === 'practice' });
   known = new Set(); resetHeli(randomStart(pack, (passenger ? session.pool : session.items).map((t, i) => ({ x: t.x, y: t.y, gap: i || passenger ? 45 : 150 }))));
-  session.begin(heli); state = 'play'; card = 1; pinned = kind === 'practice'; paused = false; wasNear = false; if (passenger) hail();
+  session.begin(heli); state = 'play'; airtime = 0; rewards = []; hideWreck(passenger ? session.pool : session.items); setVoice(heli.craft.machine.voice); card = 1; pinned = kind === 'practice'; paused = false; wasNear = false; if (passenger) hail();
   takeOff(); sfx.select();
 }
 /** Puts the next passenger on the ground where they are waiting. */
 function hail() { session.who = Math.floor(Math.random() * 6); rider = { x: session.goal.x, y: session.goal.y, who: session.who, pose: 'wave', waiting: true }; }
-function land() { stage = 'landing'; stageTime = 0; heli.downAt = undefined; spot = findGround(pack, heli.x, heli.y); }
+function land() { stage = 'landing'; stageTime = 0; heli.downAt = undefined; spot = heli.craft.machine.floats && patch(pack, heli.x, heli.y).wet === 1 ? { x: heli.x, y: heli.y, wet: true } : findGround(pack, heli.x, heli.y); }
 /** Touch down beside a waiting passenger, or where they asked to go. */
 function pullOver() {
   const { stand, job } = session.target; stage = 'stop'; stageTime = 0; heli.downAt = undefined;
@@ -829,7 +1257,8 @@ function pullOver() {
 }
 function finish() {
   const key = bestKey(session.kind, session.set); best = store.get(key); if (!session.practice && session.score > best) store.set(key, session.score);
-  state = 'results'; choice = 1; engine(0, 0); sfx.end();
+  if (!session.practice) rewards.push(...hangar.record({ kind: session.kind, set: session.set.id, found: session.found, total: session.items.length, delivered: session.delivered, time: airtime, id: heli.craft.machine.id }));
+  state = 'results'; choice = 1; engine(0, 0); if (rewards.length) sfx.unlock(); else sfx.end();
 }
 const hum = (power, speed, bank) => engine(state === 'title' ? 0 : power, speed, bank);
 
@@ -855,7 +1284,7 @@ function autopilot(dt) {
       }
     }
   }
-  if (heli.alt < 0.55 && heli.power > 0.45 && Math.random() < dt * 70) { // rotor wash
+  if (heli.alt < 0.55 && heli.power > 0.45 && heli.craft.machine.rotor.n && Math.random() < dt * 70) { // rotor wash
     const a = Math.random() * 6.28; dust.push({ x: heli.x + Math.cos(a) * 7, y: heli.y + Math.sin(a) * 6, vx: Math.cos(a) * 34, vy: Math.sin(a) * 28, life: 0.35 + Math.random() * 0.3 });
   }
   const l = 1 - Math.exp(-dt * 2.2); look.x -= look.x * l; look.y -= look.y * l;
@@ -876,6 +1305,8 @@ function fly(dt, dir) {
   const was = heli.angle; steer(heli, dir, dt);
   bank += (Math.min(1, Math.abs(heli.angle - was) / (4 * dt)) - bank) * (1 - Math.exp(-dt * 3)); // lingers, so a turn is heard
   for (const p of world.places) if (Math.hypot(p.x - heli.x, p.y - heli.y) < RULES.reveal) known.add(p.id);
+  if (site && !site.found && state === 'play' && Math.hypot(site.x - heli.x, site.y - heli.y) < RULES.reveal) { site.found = ms; sfx.visitor(); rewards.push(...hangar.foundWreck()); }
+  if (state === 'play' && Math.random() < dt * 3 * strange()) sfx.static();
   edge = borderCheck(pack.outline, heli.x, heli.y);
   if (edge.outside > RULES.edgeLimit) { // the wind won't let you go any further
     const k2 = RULES.edgeLimit / edge.outside; heli.x = edge.x + (heli.x - edge.x) * k2; heli.y = edge.y + (heli.y - edge.y) * k2;
@@ -884,7 +1315,7 @@ function fly(dt, dir) {
   grey = Math.max(0, Math.min(1, grey + (away ? dt : -dt) * 3));
   if (away && state !== 'title' && ms - warned > 900) { sfx.warn(); warned = ms; }
   const l = 1 - Math.exp(-dt * 2.2); look.x += (heli.vx * 0.34 - look.x) * l; look.y += (heli.vy * 0.22 - look.y) * l;
-  hum(1, Math.hypot(heli.vx, heli.vy) / RULES.speed, bank);
+  hum(1, Math.hypot(heli.vx, heli.vy) / (RULES.speed * heli.stats.speed), bank);
 }
 /** Keeps the helicopter in the part of the map that the flight log leaves free. */
 const view = () => world.camera(Math.round(heli.x) + Math.round(look.x + (TALL ? 0 : (card * cardWidth()) / 2)), Math.round(heli.y) + Math.round(look.y - (TALL ? (card * (cardTop() + cardHeight())) / 2 : 0)));
@@ -895,11 +1326,12 @@ const midX = () => (SAFE.l + SW - SAFE.r) >> 1;
 /** On-screen buttons for touch, in the top left corner. */
 const BUTTON = 23, buttonY = (i) => SAFE.t + 3 + i * (BUTTON + 3);
 const buttonAt = (p) => (TOUCH && p && p.x < SAFE.l + BUTTON + 6 ? [0, 1].findIndex((i) => p.y >= buttonY(i) - 2 && p.y < buttonY(i) + BUTTON + 1) : -1);
+/** Wide phones have room for the menu beside the title. */
 function titleLayout() {
   const n = titleRows().length;
   if (TALL) { const row = 21, w = Math.min(SW - 16, 200), h = 28 + n * row, y = SH - SAFE.b - 28 - h; return { x: (SW - w) >> 1, w, y, h, row, freeX: SW >> 1, freeY: (100 + SAFE.t + y) >> 1, head: 98 + SAFE.t, demoY: y - 10 }; }
-  const x = 6 + SAFE.l, w = 158, bottom = SH - SAFE.b, row = TOUCH ? Math.min(21, Math.floor((bottom - 122) / n)) : 16, h = 28 + n * row, y = TOUCH ? 66 + Math.max(0, (bottom - 94 - h) >> 1) : 80;
-  return { x, w, y, h, row, freeX: (x + w + SW - SAFE.r) >> 1, freeY: (bottom + 44) >> 1, head: 64, demoY: bottom - 34 };
+  const x = 6 + SAFE.l, w = 158, bottom = SH - SAFE.b, wide = TOUCH && SW - SAFE.l - SAFE.r >= 420, row = TOUCH ? Math.min(22, Math.floor((bottom - (wide ? 64 : 122)) / n)) : 16, h = 28 + n * row, y = wide ? Math.max(6 + SAFE.t, (bottom - 24 - h) >> 1) : TOUCH ? 66 + Math.max(0, (bottom - 94 - h) >> 1) : 172 - h;
+  return { x, w, y, h, row, freeX: (x + w + SW - SAFE.r) >> 1, freeY: (bottom + 44) >> 1, head: 64, demoY: bottom - 34, wide };
 }
 const pauseLayout = () => { const row = TOUCH ? 21 : 14; return { row, y: Math.round(VIEW_H * (TALL ? 0.62 : 0.47)) - (TOUCH ? 8 : 0) }; };
 const settingsLayout = () => { const row = TOUCH ? 17 : 13, h = 43 + SETTINGS.length * row; return { row, h, x: midX() - 104, y: ((SH - h) >> 1) + 1 }; };
@@ -917,6 +1349,8 @@ function update(dt) {
   input.poll();
   if (input.take('sound')) toggleSound();
   if (input.take('fps')) showFps = !showFps;
+  if (state === 'garage') { if (garage.update(dt)) toTitle(); return; }
+  if (rewards.length && (state === 'title' || state === 'results')) { if (input.take('go') || input.take('pause') || input.click) { rewards.shift(); if (rewards.length) sfx.unlock(); else sfx.tick(); } return; }
   if (state === 'title') flyDemo(dt);
   if (settings) { updateSettings(); return; }
   if (state === 'title') {
@@ -935,6 +1369,7 @@ function update(dt) {
     if (input.take('card') || button === 1) pinned = !pinned;
     const t = session.target; let e = null;
     if (stage === 'fly') {
+      if (session.phase !== 'verdict' || !session.items.every((i) => i.status !== 'open')) airtime += dt;
       fly(dt, input.direction(heliOnScreen()));
       if (session.practice && (input.take('go') || bar) && session.skip(heli)) sfx.tick();
       else e = session.update(dt, heli);
@@ -1009,9 +1444,10 @@ function drawPlay(dt) {
   if (!ride) for (const i of session.items) if (i.status === 'found') world.flag(screen, cam, i, true);
   if (g > 0) world.glow(screen, cam, session.goal, 0.35 + g * 0.65, ms);
   const justFound = session.phase === 'verdict' && t.status === 'found';
+  if (site) { world.wreck(screen, cam, site, ms, craft(machineById('saucer'))); if (site.found) world.name(screen, cam, { name: 'CRASHED UFO', x: site.x, y: site.y, tag: [0, 16] }, hex('#8cffa0')); }
   drawDust(cam); world.names(screen, cam, (p) => (known.has(p.id) || (session.practice && p.landmark)) && !(justFound && p.id === t.id));
   for (const p of [goodbye, rider]) if (p) world.person(screen, cam, p, ms);
-  world.helicopter(screen, cam, heli, fleet);
+  world.helicopter(screen, cam, heli, ms);
   if (justFound) world.name(screen, cam, { ...t, tag: [0, 19] }, C.gold); // clear of the helicopter
   drawConfetti(cam);
   if (quality.fx.clouds) world.cloudTops(screen, cam, ms);
@@ -1029,26 +1465,28 @@ function drawPlay(dt) {
   if (session.phase === 'brief') banner(cx, session.practice ? 'NEXT CITY' : ride ? (session.carrying ? 'TAKE YOUR PASSENGER TO' : 'PICK UP A PASSENGER AT') : 'FLY TO', t.name, C.gold);
   if (stage === 'landing') banner(midX(), session.practice ? 'PRACTICE COMPLETE' : 'FLIGHT COMPLETE', ride ? `DELIVERED ${session.delivered}` : `FOUND ${session.found} OF ${session.items.length}`, C.gold);
   if (session.phase === 'verdict') banner(cx, t.status === 'found' ? (session.practice ? 'FOUND!' : `FOUND! +${t.points}`) : "TIME'S UP - MISSED", t.name, t.status === 'found' ? C.green : C.red);
+  if (site?.found && ms - site.found < 4200) banner(cx, 'THE COMPASS IS SPINNING...', 'CRASHED UFO FOUND!', hex('#8cffa0'), session.phase === 'fly' || edge.outside > RULES.edgeGrace ? 0 : 28);
   if (stage === 'fly') warning(cam, cx); hud(); if (TOUCH) buttons();
   if (paused) { const L = pauseLayout(), mid = midX(); screen.shadeRect(0, 0, SW, VIEW_H, C.shadow, 0.55); screen.text('big', 'PAUSED', mid, L.y - 30, chrome, { scale: 2, align: 'center', outline: OUTLINE }); ['RESUME', 'SETTINGS', 'QUIT TO TITLE'].forEach((n, i) => { const on = i === pauseRow; if (on || TOUCH) screen.rect(mid - 60, L.y - 3 - (TOUCH ? 3 : 0) + i * L.row, 120, TOUCH ? 18 : 12, on ? C.panelHi : C.panel); screen.text('small', n, mid, L.y + i * L.row, on ? C.gold : C.white, { align: 'center' }); }); }
 }
-function drawDust(cam) { for (const p of dust) { const y = Math.round(p.y) - cam.y; if (y < VIEW_H) for (const [i, j] of [[0, 0], [1, 0], [0, 1]]) screen.blend(Math.round(p.x) - cam.x + i, y + j, hex('#f4e6ba'), Math.min(0.75, p.life * 1.8)); } }
+function drawDust(cam) { for (const p of dust) { const y = Math.round(p.y) - cam.y; if (y < VIEW_H) for (const [i, j] of [[0, 0], [1, 0], [0, 1]]) screen.blend(Math.round(p.x) - cam.x + i, y + j, stage === 'landing' && spot?.wet ? hex('#d4f0ff') : hex('#f4e6ba'), Math.min(0.75, p.life * 1.8)); } }
 function drawConfetti(cam) { for (const p of confetti) { const y = Math.round(p.y) - cam.y; if (y < VIEW_H) screen.dot(Math.round(p.x) - cam.x, y, p.c); } }
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], miles = (t) => Math.round((Math.hypot(t.x - heli.x, t.y - heli.y) * pack.metersPerPixel) / 1609);
-/** Position readout, joined by compass and speed while moving. */
+/** Position readout and helicopter name, joined by compass and speed while moving. */
 function instruments() {
-  const [lon, lat] = geo.toLL(heli.x, heli.y), at = `${latText(lat)} ${lonText(lon)}`, v = Math.hypot(heli.vx, heli.vy), moving = v > 6, w = moving ? 76 : 48, h = moving ? 26 : 9, y = VIEW_H - h - 2, l = SAFE.l;
+  const [lon, lat] = geo.toLL(heli.x, heli.y), at = `${latText(lat)} ${lonText(lon)}`, v = Math.hypot(heli.vx, heli.vy), moving = v > 6, who = heli.craft.machine.name, odd = strange(), long = screen.width('small', who), w = moving ? Math.max(76, 31 + long) : Math.max(48, 4 + long), h = moving ? 34 : 17, y = VIEW_H - h - 2, l = SAFE.l;
   screen.shadeRect(2 + l, y, w, h, C.shadow, 0.68);
-  if (!moving) { screen.text('small', at, 4 + l, y + 2, C.white); return; }
-  const a = Math.atan2(heli.vx, -heli.vy), cx = 14 + l, cy = y + 13;
+  if (!moving) { screen.text('small', who, 4 + l, y + 2, C.orange); screen.text('small', at, 4 + l, y + 10, C.white); return; }
+  const a = Math.atan2(heli.vx, -heli.vy) + (odd ? odd * 5 * Math.sin(ms / 210 + 2 * Math.sin(ms / 570)) : 0), cx = 14 + l, cy = y + 17;
+  screen.text('small', who, 29 + l, y + 3, C.orange);
   for (let i = 0; i < 40; i++) { const q = (i / 40) * Math.PI * 2; screen.dot(cx + Math.round(Math.cos(q) * 10), cy + Math.round(Math.sin(q) * 10), i % 10 === 0 ? C.white : C.dim); }
   screen.rect(cx, cy - 10, 1, 3, C.red);
   for (let r = -4; r <= 7; r++) { const x = cx + Math.round(Math.sin(a) * r), Y = cy - Math.round(Math.cos(a) * r); screen.dot(x, Y, r > 0 ? C.gold : C.pale); if (r > 0 && r < 4) { screen.dot(x + Math.round(Math.cos(a)), Y + Math.round(Math.sin(a)), C.gold); screen.dot(x - Math.round(Math.cos(a)), Y - Math.round(Math.sin(a)), C.gold); } }
-  const deg = Math.round(((a * 180) / Math.PI + 360) % 360) % 360;
-  screen.text('small', `${Math.round((v / RULES.speed) * 150)} MPH`, 29 + l, y + 3, C.gold); screen.text('small', `${POINTS[Math.round(deg / 45) % 8]} ${String(deg).padStart(3, '0')}`, 29 + l, y + 11, C.white); screen.text('small', at, 29 + l, y + 19, C.pale);
+  const deg = Math.round((((a * 180) / Math.PI) % 360) + 360) % 360;
+  screen.text('small', `${Math.round((v / RULES.speed) * 150)} MPH`, 29 + l, y + 11, C.gold); screen.text('small', `${POINTS[Math.round(deg / 45) % 8]} ${String(deg).padStart(3, '0')}`, 29 + l, y + 19, C.white); screen.text('small', at, 29 + l, y + 27, C.pale);
 }
-function banner(cx, small, big, color) {
-  const w = Math.max(screen.width('big', big), screen.width('small', small)) + 16, x = cx - (w >> 1), y = 12 + SAFE.t;
+function banner(cx, small, big, color, down = 0) {
+  const w = Math.max(screen.width('big', big), screen.width('small', small)) + 16, x = cx - (w >> 1), y = 12 + SAFE.t + down;
   screen.shadeRect(x, y, w, 23, C.shadow, 0.72); screen.rect(x, y, w, 1, color); screen.rect(x, y + 22, w, 1, color);
   screen.text('small', small, cx, y + 3, C.white, { align: 'center' }); screen.text('big', big, cx, y + 11, color, { align: 'center', shadow: C.shadow });
 }
@@ -1144,6 +1582,7 @@ function titleRows() {
     best: kind === 'practice' ? 0 : store.get(bestKey(kind, pack.sets[levels[kind]])),
   }));
   if (packs.length > 1) rows.push({ name: 'MAP', value: pack.name, change: (d) => void usePack(packIndex + d), note: 'CHOOSE WHERE TO FLY' });
+  rows.push({ name: 'GARAGE', go: () => { state = 'garage'; garage.open(); sfx.select(); }, note: `${hangar.owned} OF ${FLEET.length} HELICOPTERS UNLOCKED`, value: null });
   rows.push({ name: 'SETTINGS', go: openSettings, note: 'EFFECTS, GRID LINES AND SOUND' }); return rows;
 }
 function drawTitle() {
@@ -1153,12 +1592,12 @@ function drawTitle() {
   for (const i of session.items) if (i.status === 'found') world.flag(screen, cam, i, true);
   world.names(screen, cam, (p) => known.has(p.id));
   const g = session.glow(heli); if (g > 0) world.glow(screen, cam, t, 0.35 + g * 0.65, ms);
-  drawDust(cam); world.helicopter(screen, cam, heli, fleet); drawConfetti(cam); if (fx.clouds) world.cloudTops(screen, cam, ms);
+  drawDust(cam); world.helicopter(screen, cam, heli, ms); drawConfetti(cam); if (fx.clouds) world.cloudTops(screen, cam, ms);
   const mid = midX(), top = SAFE.t, end = SH - SAFE.b;
   screen.shadeRect(0, 0, SW, L.head, C.shadow, 0.38); screen.shadeRect(L.x, L.y, L.w, L.h, C.shadow, 0.72); screen.shadeRect(0, end - 24, SW, SH - end + 24, C.shadow, 0.72);
   if (TALL) ['GEO', 'COPTER'].forEach((s, i) => screen.text('big', s, mid, top + 10 + i * 34, chrome, { scale: 4, align: 'center', outline: OUTLINE, shadow: C.shadow }));
-  else screen.text('big', 'GEO COPTER', mid, 14, chrome, { scale: 3, align: 'center', outline: OUTLINE, shadow: C.shadow });
-  screen.text('big', pack.name, mid, TALL ? top + 82 : 47, C.white, { align: 'center', outline: OUTLINE });
+  else screen.text('big', 'GEO COPTER', L.wide ? L.freeX : mid, 14, chrome, { scale: 3, align: 'center', outline: OUTLINE, shadow: C.shadow });
+  screen.text('big', pack.name, L.wide ? L.freeX : mid, TALL ? top + 82 : 47, C.white, { align: 'center', outline: OUTLINE });
   const rows = titleRows();
   rows.forEach((r, i) => {
     const y = L.y + 8 + i * L.row, on = i === menu; if (on) screen.shadeRect(L.x + 3, y - 4, L.w - 6, 14, C.orange, 0.55);
@@ -1201,7 +1640,7 @@ function drawResults() {
   for (const { t, lx, ly } of ovItems) screen.text('small', t.name, L.mx + lx, L.my + ly, t.status === 'found' ? C.white : hex('#ffa898'), { outline: OUTLINE });
   const ride = session.kind === 'passenger', f = ride ? Math.min(1, session.delivered / 15) : session.found / n, rank = session.practice ? 'WELL FLOWN!' : f === 1 ? 'ACE PILOT!' : f >= 0.8 ? 'CAPTAIN' : f >= 0.5 ? 'NAVIGATOR' : f >= 0.25 ? 'CO-PILOT' : 'ROOKIE';
   screen.text('big', rank, L.hx, L.hy + 6, chrome, { align: 'center', outline: OUTLINE });
-  screen.text('small', ride ? `PASSENGERS DELIVERED: ${session.delivered}` : `FOUND ${session.found} OF ${n}`, L.hx, L.hy + 18, C.pale, { align: 'center' }); if (session.practice) screen.text('small', 'READY TO TRY IT AGAINST THE CLOCK?', L.hx, L.hy + 30, C.gold, { align: 'center' });
+  screen.text('small', ride ? `PASSENGERS DELIVERED: ${session.delivered}` : `FOUND ${session.found} OF ${n}${session.practice ? '' : ` IN ${clock(airtime)}`}`, L.hx, L.hy + 18, C.pale, { align: 'center' }); if (session.practice) screen.text('small', 'READY TO TRY IT AGAINST THE CLOCK?', L.hx, L.hy + 30, C.gold, { align: 'center' });
   else screen.text('big', `SCORE ${session.score}`, L.hx, L.hy + 27, C.gold, { align: 'center' });
   if (!session.practice) screen.text('small', session.score > best ? 'NEW BEST SCORE!' : `BEST ${best}`, L.hx, L.hy + 38, session.score > best && ms % 500 < 300 ? C.white : C.green, { align: 'center' });
   list.forEach((t, i) => {
@@ -1214,7 +1653,7 @@ function drawExplore(dt) {
   const cam = drawScene(dt);
   const missed = new Set(); for (const t of results()) { world.flag(screen, cam, t, t.status === 'found'); known.add(t.id); if (t.status !== 'found' && !(t.id in pack.landmarks)) missed.add(t); }
   world.names(screen, cam, (p) => (p.landmark || known.has(p.id)) && ![...missed].some((t) => t.id === p.id)); for (const t of missed) world.name(screen, cam, t, hex('#ffa898'));
-  world.helicopter(screen, cam, heli, fleet); instruments(); warning(cam);
+  world.helicopter(screen, cam, heli, ms); instruments(); warning(cam);
   statusBar(); const x = 34 + SAFE.l, key = 'GREEN FLAG: FOUND   RED FLAG: MISSED', back = TOUCH ? 'TAP HERE: BACK' : 'ENTER: BACK';
   screen.text('big', 'EXPLORE THE ANSWERS', x, VIEW_H + 5, C.gold); screen.text('small', TALL ? key : `${key}   ${back}`, x, VIEW_H + 16, C.pale); if (TALL) screen.text('small', back, x, VIEW_H + 26, C.white);
 }
@@ -1226,14 +1665,15 @@ function frame(gap) {
   const dt = Math.min(gap, 50) / 1000; if (!paused) { ms += dt * 1000; if (heli) heli.spin += dt * 21 * heli.power; }
   if (state === 'loading') { screen.fill(C.ink); screen.text('big', 'LOADING MAP...', midX(), (SH >> 1) - 4, C.gold, { align: 'center' }); screen.present(); input.endFrame(); return; }
   update(dt); input.endFrame(); if (state === 'loading') return;
-  if (state === 'title') drawTitle(); else if (state === 'play') drawPlay(dt); else if (state === 'results') drawResults(); else drawExplore(dt);
+  if (state === 'title') drawTitle(); else if (state === 'garage') garage.draw(ms); else if (state === 'play') drawPlay(dt); else if (state === 'results') drawResults(); else drawExplore(dt);
   if (settings) drawSettings();
+  if (rewards.length && (state === 'title' || state === 'results')) garage.reward(rewards[0], ms, rewards.length > 1);
   if (showFps) { const s = `${Math.round(quality.fps)} FPS  ${quality.fx.name}`; const x = TOUCH ? SAFE.l + BUTTON + 6 : 0, y = SAFE.t; screen.rect(x, y, screen.width('small', s) + 4, 9, C.shadow); screen.text('small', s, x + 2, y + 2, C.white); }
   if (!soundOn()) screen.text('small', 'MUTE', SW - SAFE.r - 4, SAFE.t + 2, C.dim, { align: 'right', outline: OUTLINE });
   screen.present();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') { paused = true; pauseRow = 0; engine(0, 0); } });
-window.geocopter = { get heli() { return heli; }, get session() { return session; }, get state() { return state; }, get stage() { return stage; }, get rider() { return rider; }, get known() { return known; }, get onScreen() { return heliOnScreen(); }, quality, step: frame }; // for debugging and tests
+window.geocopter = { get heli() { return heli; }, get session() { return session; }, get state() { return state; }, get stage() { return stage; }, get rider() { return rider; }, get known() { return known; }, get site() { return site; }, set site(at) { site = at; }, get rewards() { return rewards; }, get airtime() { return airtime; }, hangar, garage, get onScreen() { return heliOnScreen(); }, quality, step: frame }; // for debugging and tests
 requestAnimationFrame(tick);
 (async () => {
   try { packs = globalThis.MAP_PACKS ? Object.keys(globalThis.MAP_PACKS) : await (await fetch('packs/index.json')).json(); await usePack(0); }
