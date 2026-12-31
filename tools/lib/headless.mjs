@@ -28,7 +28,7 @@ export async function boot() {
 }
 export { canvas };
 export const picture = () => shown;
-const send = (type, code) => listeners[type].forEach((f) => f({ code, preventDefault() {} }));
+export const send = (type, code) => listeners[type].forEach((f) => f({ code, preventDefault() {} }));
 /** A finger on the game screen, in game pixels. */
 export const finger = (type, x, y, pointerId = 1) => listeners[`pointer${type}`].forEach((f) => f({ clientX: x, clientY: y, pointerId }));
 export const touchAt = (x, y) => { finger('down', x, y); step(); finger('up', x, y); step(); };

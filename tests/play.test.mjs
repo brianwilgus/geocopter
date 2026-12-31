@@ -2,11 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { boot, flyUntil, saved, step, tap } from '../tools/lib/headless.mjs';
+import { borderCheck } from '../src/session.js';
+import { boot, flyUntil, saved, send, step, tap } from '../tools/lib/headless.mjs';
 
 let seed = 7; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; }; // the same flights every time
 const g = await boot();
-const { targets, landmarks } = JSON.parse(readFileSync(new URL('../packs/georgia.json', import.meta.url))), PLACES = { ...targets, ...landmarks };
+const { targets, landmarks, outline } = JSON.parse(readFileSync(new URL('../packs/georgia.json', import.meta.url))), PLACES = { ...targets, ...landmarks };
 /** Closes the windows that announce new helicopters and paint. */
 const welcome = () => { let n = 0; while (g.rewards.length && n < 20) { tap('Enter'); n++; } return n; };
 /** Picks a row of the title menu by name. */
@@ -57,6 +58,16 @@ test('floats land on open water, and a crash site gives up its saucer', () => {
   const sea = { x: PLACES.tybee.x + 60, y: PLACES.tybee.y + 20 }; for (const t of g.session.items) Object.assign(t, sea); Object.assign(g.heli, { ...sea, vx: 0, vy: 0 }); // every city is out at sea today
   assert.ok(flyUntil(() => g.state === 'results', 200)); assert.ok(Math.hypot(g.heli.x - sea.x, g.heli.y - sea.y) < 45, 'came down on the sea');
   assert.ok(welcome() >= 1); tap('Escape'); assert.equal(g.state, 'title');
+});
+test('near Rabun Bald, a held diagonal slides along the border', () => {
+  pick('FREE FLY'); assert.ok(flyUntil(() => g.stage === 'fly', 10)); Object.assign(g.heli, { x: 926, y: 184, vx: 0, vy: 0 });
+  send('keydown', 'ArrowRight'); send('keydown', 'ArrowDown'); step(300); send('keyup', 'ArrowRight'); send('keyup', 'ArrowDown');
+  assert.ok(Math.hypot(g.heli.x - 926, g.heli.y - 184) > 300, `only reached ${Math.round(g.heli.x)},${Math.round(g.heli.y)}`); tap('Escape'); tap('ArrowUp'); tap('Enter'); assert.equal(g.state, 'title');
+});
+test('a flight that ends outside the state lands back inside it', () => {
+  pick('FIND CITIES'); assert.ok(flyUntil(() => g.stage === 'fly' && g.session.phase === 'fly', 20));
+  const out = { x: 1100, y: 330 }; for (const t of g.session.items) Object.assign(t, out); Object.assign(g.heli, { ...out, vx: 0, vy: 0 }); assert.ok(borderCheck(outline, out.x, out.y).outside > 62);
+  assert.ok(flyUntil(() => g.state === 'results', 200)); assert.ok(borderCheck(outline, g.heli.x, g.heli.y).outside < 5, `landed at ${g.heli.x},${g.heli.y}`); welcome(); tap('Escape'); assert.equal(g.state, 'title');
 });
 test('logbook: pages fill in on a flyover, count once per flight, and are kept', () => {
   g.book.seen = {}; pick('FREE FLY'); assert.ok(flyUntil(() => g.stage === 'fly', 10)); const { dublin, tybee } = PLACES, visit = (x, y) => { Object.assign(g.heli, { x, y, vx: 0, vy: 0 }); step(2); };
