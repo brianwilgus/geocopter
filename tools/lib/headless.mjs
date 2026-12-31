@@ -5,14 +5,19 @@ export const saved = new Map(); // stands in for localStorage
 const listeners = {}, root = new URL('../../', import.meta.url);
 let shown; // the last picture the game drew
 const canvas = {
-  style: {}, addEventListener() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 320, height: 200 }),
+  style: {}, addEventListener: (n, f) => (listeners[n] ??= []).push(f), getBoundingClientRect: () => ({ left: 0, top: 0, width: canvas.width, height: canvas.height }),
   getContext: () => ({ createImageData: (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }), putImageData(image) { shown = image; } }),
 };
 const set = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
 
+/** Changes the window, like turning a phone. insets: left, right, top and bottom edges hidden by a notch. */
+export function hold(w, h, { dpr = 1, touch = false, insets = [0, 0, 0, 0] } = {}) {
+  set('innerWidth', w); set('innerHeight', h); set('devicePixelRatio', dpr); set('matchMedia', () => ({ matches: touch }));
+  set('getComputedStyle', () => ({ getPropertyValue: (k) => `${insets[['--left', '--right', '--top', '--bottom'].indexOf(k)]}px` }));
+}
 /** Starts the game and waits for the title screen. */
 export async function boot() {
-  set('window', globalThis); set('innerWidth', 1280); set('innerHeight', 800); set('devicePixelRatio', 1); set('navigator', {});
+  set('window', globalThis); hold(1280, 800);  set('navigator', {});
   set('addEventListener', (n, f) => (listeners[n] ??= []).push(f)); set('requestAnimationFrame', () => 0);
   set('document', { getElementById: () => canvas, addEventListener() {}, hidden: false });
   set('localStorage', { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, String(v)) });
@@ -24,6 +29,9 @@ export async function boot() {
 export { canvas };
 export const picture = () => shown;
 const send = (type, code) => listeners[type].forEach((f) => f({ code, preventDefault() {} }));
+/** A finger on the game screen, in game pixels. */
+export const finger = (type, x, y, pointerId = 1) => listeners[`pointer${type}`].forEach((f) => f({ clientX: x, clientY: y, pointerId }));
+export const touchAt = (x, y) => { finger('down', x, y); step(); finger('up', x, y); step(); };
 export const step = (n = 1) => { for (let i = 0; i < n; i++) globalThis.geocopter.step(1000 / 60); };
 export const tap = (code) => { send('keydown', code); step(); send('keyup', code); };
 const ARROWS = ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'], release = () => ARROWS.forEach((c) => send('keyup', c));

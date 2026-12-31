@@ -1,9 +1,8 @@
 // Loads a map pack and draws the scrolling map plus everything that lives on it.
-import { SW, SH, rgb, hex, mix } from './screen.js';
+import { SW, SH, VIEW_H, SAFE, TOUCH, rgb, hex, mix } from './screen.js';
 import { latText, lonText } from './projection.js';
 import { ART, HEADINGS, HS, OUTLINE, SIZES, PERSON, PEOPLE } from './sprites.js';
 
-export const VIEW_H = 174; // rows above the status bar
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 const INK = hex('#141a30'), WHITE = hex('#ffffff'), LABEL = hex('#a8e4f8'), DEEP = hex('#12305c');
 const CARS = ['#c8322c', '#2c4c9c', '#2a2a34', '#7a3a8c', '#ffffff'].map(hex);
@@ -93,7 +92,7 @@ export class World {
         if (across) s.blend(i, q, WHITE, whole ? 0.62 : 0.46); else s.blend(q, i, WHITE, whole ? 0.62 : 0.46);
       }
       const at = l.at[Math.floor((off + 8) / step)] - base; if (at < 9 || at > other - (across ? 40 : 12)) continue;
-      if (across) s.text('small', latText(v), 3, Math.round(at) - 6, WHITE, { outline: INK }); else s.text('small', lonText(v), Math.round(at) + 3, 3, WHITE, { outline: INK });
+      if (across) s.text('small', latText(v), SAFE.l + (TOUCH && at < SAFE.t + 62 ? 31 : 3), Math.round(at) - 6, WHITE, { outline: INK }); else s.text('small', lonText(v), Math.round(at) + 3, 3 + SAFE.t, WHITE, { outline: INK });
     }
   }
   /** Names of every city and landmark for which show(place) is true. */
@@ -138,7 +137,7 @@ export class World {
     this.eachCloud(cam, ms, (c, x, y) => { for (let j = 0; j < c.h; j++) { if (y + j >= VIEW_H) break; for (let i = 0; i < c.w; i++) { const v = c.px[j * c.w + i]; if (v) s.blend(x + i, y + j, tone[v], 0.55); } } });
   }
   eachCloud(cam, ms, f) {
-    const PW = 760, PH = 520;
+    const PW = Math.max(760, SW + 240), PH = Math.max(520, VIEW_H + 240); // clouds wrap around well off screen
     for (const c of this.clouds) {
       const x = ((((c.x + ms * 0.006 - cam.x * 1.25) % PW) + PW) % PW) - 100, y = ((((c.y - cam.y * 1.25) % PH) + PH) % PH) - 100;
       if (x < SW + 40 && y < VIEW_H + 40) f(c.art, Math.round(x), Math.round(y));

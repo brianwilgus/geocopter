@@ -1,6 +1,6 @@
 // Game flow: title, flight, results and free exploration.
-import { Screen, SW, SH, hex, mix } from './screen.js';
-import { World, loadPack, VIEW_H } from './world.js';
+import { Screen, SW, SH, HUD_H, VIEW_H, TOUCH, TALL, SAFE, hex, mix } from './screen.js';
+import { World, loadPack } from './world.js';
 import { buildFleet, OUTLINE } from './sprites.js';
 import { Session, RULES, borderCheck, shuffled } from './session.js';
 import { PassengerSession } from './passenger.js';
@@ -122,8 +122,32 @@ function fly(dt, dir) {
   const l = 1 - Math.exp(-dt * 2.2); look.x += (heli.vx * 0.34 - look.x) * l; look.y += (heli.vy * 0.22 - look.y) * l;
   hum(1, Math.hypot(heli.vx, heli.vy) / RULES.speed, bank);
 }
-const view = () => world.camera(Math.round(heli.x) + Math.round(look.x + (card * cardWidth()) / 2), Math.round(heli.y) + Math.round(look.y));
+/** Keeps the helicopter in the part of the map that the flight log leaves free. */
+const view = () => world.camera(Math.round(heli.x) + Math.round(look.x + (TALL ? 0 : (card * cardWidth()) / 2)), Math.round(heli.y) + Math.round(look.y - (TALL ? (card * (cardTop() + cardHeight())) / 2 : 0)));
 const heliOnScreen = () => { const c = view(); return { x: heli.x - c.x, y: heli.y - c.y }; };
+
+// ---- Layout -------------------------------------------------------------------
+const midX = () => (SAFE.l + SW - SAFE.r) >> 1;
+/** On-screen buttons for touch, in the top left corner. */
+const BUTTON = 23, buttonY = (i) => SAFE.t + 3 + i * (BUTTON + 3);
+const buttonAt = (p) => (TOUCH && p && p.x < SAFE.l + BUTTON + 6 ? [0, 1].findIndex((i) => p.y >= buttonY(i) - 2 && p.y < buttonY(i) + BUTTON + 1) : -1);
+function titleLayout() {
+  const n = titleRows().length;
+  if (TALL) { const row = 21, w = Math.min(SW - 16, 200), h = 28 + n * row, y = SH - SAFE.b - 28 - h; return { x: (SW - w) >> 1, w, y, h, row, freeX: SW >> 1, freeY: (100 + SAFE.t + y) >> 1, head: 98 + SAFE.t, demoY: y - 10 }; }
+  const x = 6 + SAFE.l, w = 158, bottom = SH - SAFE.b, row = TOUCH ? Math.min(21, Math.floor((bottom - 122) / n)) : 16, h = 28 + n * row, y = TOUCH ? 66 + Math.max(0, (bottom - 94 - h) >> 1) : 80;
+  return { x, w, y, h, row, freeX: (x + w + SW - SAFE.r) >> 1, freeY: (bottom + 44) >> 1, head: 64, demoY: bottom - 34 };
+}
+const pauseLayout = () => { const row = TOUCH ? 21 : 14; return { row, y: Math.round(VIEW_H * (TALL ? 0.62 : 0.47)) - (TOUCH ? 8 : 0) }; };
+const settingsLayout = () => { const row = TOUCH ? 17 : 13, h = 43 + SETTINGS.length * row; return { row, h, x: midX() - 104, y: ((SH - h) >> 1) + 1 }; };
+/** Where the results map, the list of places and the three choices go. */
+function resultsLayout(n) {
+  if (TALL) {
+    const bh = 16, by = SH - SAFE.b - 3 * bh - 3, top = SAFE.t + 248, room = by - 5 - top, cols = [1, 2, 3].find((c) => Math.ceil(n / c) * 8 <= room) ?? 3, rows = Math.ceil(n / cols), gap = cols === 3 ? Math.floor((SW - 8) / 3) : 94;
+    return { mx: (SW - 180) >> 1, my: SAFE.t, hx: SW >> 1, hy: SAFE.t + 200, top, cols, rows, rh: Math.min(10, Math.floor(room / rows)), gap, lx: cols === 1 ? (SW >> 1) - 32 : (SW - cols * gap + 6) >> 1, bx: (SW - 150) >> 1, by, bw: 150, bh };
+  }
+  const cols = n > 16 ? 2 : 1, rows = Math.ceil(n / cols), wide = TOUCH && SW - SAFE.l - SAFE.r >= 426, ox = SAFE.l + ((SW - SAFE.l - SAFE.r - (wide ? 426 : 320)) >> 1), oy = Math.max(0, (SH - SAFE.b - 200) >> 1);
+  return { mx: ox, my: oy, hx: ox + 250, hy: oy, top: oy + 48, cols, rows, rh: Math.min(10, Math.floor((wide ? 148 : 116) / rows)), gap: 68, lx: ox + (cols === 1 ? 206 : 184), ...(wide ? { bx: ox + 324, by: oy + 61, bw: 100, bh: 26 } : { bx: ox + 184, by: oy + 167, bw: 132, bh: 10 }) };
+}
 
 function update(dt) {
   input.poll();
@@ -133,21 +157,22 @@ function update(dt) {
   if (settings) { updateSettings(); return; }
   if (state === 'title') {
     const rows = titleRows(), side = input.take('right') - input.take('left'); menu = move(menu, rows.length);
-    const i = clicked(TITLE_Y, TITLE_ROW, rows.length, 85, 79); if (i >= 0) menu = i;
-    const row = rows[menu], cycle = side || (i >= 0 && input.click.x > 106 && row.change ? 1 : 0); // tapping the level changes it
+    const L = titleLayout(), i = clicked(L.y + 8, L.row, rows.length, L.x + 79, 79 + (L.w - 158)); if (i >= 0) menu = i;
+    const row = rows[menu], cycle = side || (i >= 0 && input.click.x > L.x + L.w * 0.63 && row.change ? 1 : 0); // tapping the level changes it
     if (cycle && row.change) { sfx.tick(); row.change(cycle); } else if (input.take('go') || i >= 0) row.go?.();
   } else if (state === 'play') {
-    const corner = input.click && input.click.y >= VIEW_H && input.click.x < 28;
-    if (input.take('pause') || (corner && !paused)) { paused = !paused; pauseRow = 0; if (paused) { engine(0, 0); return; } }
+    const button = paused ? -1 : buttonAt(input.click), bar = input.click && input.click.y >= VIEW_H, corner = bar && input.click.x < SAFE.l + 28;
+    if (input.click?.steers && (button >= 0 || (bar && TOUCH))) input.pointer = null; // not a place to fly to
+    if (input.take('pause') || button === 0 || (corner && !paused)) { paused = !paused; pauseRow = 0; if (paused) { engine(0, 0); return; } }
     if (paused) {
-      pauseRow = move(pauseRow, 3); const i = clicked(82, 14, 3), pick = i >= 0 ? i : input.take('go') ? pauseRow : -1;
+      const L = pauseLayout(); pauseRow = move(pauseRow, 3); const i = clicked(L.y, L.row, 3), pick = i >= 0 ? i : input.take('go') ? pauseRow : -1;
       if (pick === 0) paused = false; else if (pick === 1) openSettings(); else if (pick === 2) toTitle(); return;
     }
-    if (input.take('card')) pinned = !pinned;
+    if (input.take('card') || button === 1) pinned = !pinned;
     const t = session.target; let e = null;
     if (stage === 'fly') {
       fly(dt, input.direction(heliOnScreen()));
-      if (session.practice && (input.take('go') || (input.click && input.click.y >= VIEW_H)) && session.skip(heli)) sfx.tick();
+      if (session.practice && (input.take('go') || bar) && session.skip(heli)) sfx.tick();
       else e = session.update(dt, heli);
     } else if (autopilot(dt) || (stage === 'landing' && input.take('go'))) { if (stage === 'landing') { finish(); return; } if (stage === 'stop') nextTrip(); stage = 'fly'; heli.alt = heli.power = 1; }
     if (e === 'arrived') { if (t.job === 'dropoff') burst(t); pullOver(); } else if (e === 'found') { sfx.found(); burst(t); } else if (e === 'missed') sfx.missed(); else if (e === 'done') land();
@@ -158,11 +183,11 @@ function update(dt) {
   } else if (state === 'results') {
     if (input.take('up')) { choice = (choice + 2) % 3; sfx.tick(); } if (input.take('down')) { choice = (choice + 1) % 3; sfx.tick(); }
     let pick = input.take('go') ? choice : -1;
-    if (input.click && input.click.x > 184) { const i = Math.floor((input.click.y - 168) / 10); if (i >= 0 && i < 3) pick = i; }
+    if (input.click) { const L = resultsLayout(results().length), i = Math.floor((input.click.y - L.by) / L.bh); if (i >= 0 && i < 3 && input.click.x >= L.bx && input.click.x < L.bx + L.bw) pick = i; }
     if (pick === 0) { startGame(session.kind, session.set); } else if (pick === 1) { resetHeli(heli); card = 0; state = 'explore'; sfx.select(); } else if (pick === 2 || input.take('pause')) toTitle();
   } else if (state === 'explore') {
     card = 0; fly(dt, input.direction(heliOnScreen()));
-    if (input.take('pause') || input.take('go')) { state = 'results'; engine(0, 0); }
+    if (input.take('pause') || input.take('go') || (input.click && input.click.y >= VIEW_H)) { state = 'results'; engine(0, 0); }
   }
   for (const p of confetti) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 60 * dt; p.life -= dt; }
   confetti = confetti.filter((p) => p.life > 0);
@@ -174,8 +199,7 @@ function nextTrip() { const dropped = session.carrying; session.depart(heli); if
 /** Moves a menu highlight with up/down. */
 function move(row, n) { const d = input.take('down') - input.take('up'); if (d) sfx.tick(); return (row + d + n) % n; }
 /** Which centred menu row was clicked or tapped, or -1. */
-function clicked(top, height, n, cx = 160, half = 96) { if (!input.click || Math.abs(input.click.x - cx) > half) return -1; const i = Math.floor((input.click.y - top + 3) / height); return i >= 0 && i < n ? i : -1; }
-const TITLE_Y = 88, TITLE_ROW = 16, SET_Y = 62, SET_ROW = 13;
+function clicked(top, height, n, cx = midX(), half = 96) { if (!input.click || Math.abs(input.click.x - cx) > half) return -1; const i = Math.floor((input.click.y - top + 3) / height); return i >= 0 && i < n ? i : -1; }
 const SETTINGS = [
   ...[['clouds', 'CLOUDS'], ['traffic', 'ROAD TRAFFIC'], ['glints', 'WATER SHIMMER']].map(([k, name]) => ({
     name, value: () => (quality.prefs[k] === 'auto' ? `AUTO: ${quality.fx[k] ? 'ON' : 'OFF'}` : quality.prefs[k].toUpperCase()),
@@ -188,18 +212,18 @@ const SETTINGS = [
 ];
 function openSettings() { settings = true; settingsRow = 0; sfx.select(); }
 function updateSettings() {
-  settingsRow = move(settingsRow, SETTINGS.length); const i = clicked(SET_Y, SET_ROW, SETTINGS.length); if (i >= 0) settingsRow = i;
+  settingsRow = move(settingsRow, SETTINGS.length); const L = settingsLayout(), i = clicked(L.y + 28, L.row, SETTINGS.length); if (i >= 0) settingsRow = i;
   const side = input.take('right') - input.take('left'), go = input.take('go') || i >= 0, row = SETTINGS[settingsRow];
   if (input.take('pause') || (go && !row.change)) { settings = false; sfx.tick(); } else if (row.change && (side || go)) { row.change(side || 1); sfx.tick(); }
 }
 function drawSettings() {
-  screen.shadeRect(0, 0, SW, SH, C.shadow, 0.35); screen.panel(56, 34, 208, 134, C.panel, C.panelHi, C.panelLo);
-  screen.text('big', 'SETTINGS', 160, 42, chrome, { align: 'center', outline: OUTLINE });
+  const L = settingsLayout(), mid = L.x + 104; screen.shadeRect(0, 0, SW, SH, C.shadow, 0.35); screen.panel(L.x, L.y, 208, L.h, C.panel, C.panelHi, C.panelLo);
+  screen.text('big', 'SETTINGS', mid, L.y + 8, chrome, { align: 'center', outline: OUTLINE });
   SETTINGS.forEach((r, i) => {
-    const y = SET_Y + i * SET_ROW, on = i === settingsRow, c = on ? C.gold : C.pale; if (on) screen.rect(62, y - 3, 196, 11, C.panelHi);
-    if (r.value) { screen.text('small', r.name, 70, y, c); screen.text('small', on ? `< ${r.value()} >` : r.value(), 250, y, on ? C.white : C.pale, { align: 'right' }); } else screen.text('small', r.name, 160, y, c, { align: 'center' });
+    const y = L.y + 28 + i * L.row, on = i === settingsRow, c = on ? C.gold : C.pale; if (on) screen.rect(L.x + 6, y - 3, 196, 11, C.panelHi);
+    if (r.value) { screen.text('small', r.name, L.x + 14, y, c); screen.text('small', on || TOUCH ? `< ${r.value()} >` : r.value(), L.x + 194, y, on ? C.white : C.pale, { align: 'right' }); } else screen.text('small', r.name, mid, y, c, { align: 'center' });
   });
-  screen.text('small', 'AUTO HIDES EFFECTS ONLY IF THE GAME SLOWS DOWN', 160, 157, C.dim, { align: 'center' });
+  screen.text('small', 'AUTO HIDES EFFECTS ONLY IF THE GAME SLOWS DOWN', mid, L.y + L.h - 11, C.dim, { align: 'center' });
 }
 function burst(t) {
   const cs = [C.gold, C.green, C.white, C.orange, hex('#5cc8f0')];
@@ -235,38 +259,38 @@ function drawPlay(dt) {
     if (t.job === 'pickup') world.bubble(screen, cam, rider ?? heli, 'PLEASE TAKE ME TO', session.upcoming.name); else if (rider && rider.pose === 'wave') world.bubble(screen, cam, rider, 'THANK YOU!');
   }
   instruments();
-  const W = cardWidth(); if (card > 0) scorecard(SW - Math.round((W + 4) * card * (2 - card)), 4, W);
-  const cx = card > 0.5 ? (SW - W - 4) >> 1 : 160;
+  const W = cardWidth(); if (card > 0) scorecard(SW - Math.round((W + (TALL ? (SW - W) >> 1 : 4 + SAFE.r)) * card * (2 - card)), cardTop(), W);
+  const cx = card > 0.5 && !TALL ? (SAFE.l + SW - SAFE.r - W - 4) >> 1 : midX();
   if (stage === 'stop') banner(cx, t.job === 'pickup' ? `PICKED UP! +${t.points}` : `DELIVERED! +${t.points}`, t.name, C.green);
   if (session.phase === 'brief') banner(cx, session.practice ? 'NEXT CITY' : ride ? (session.carrying ? 'TAKE YOUR PASSENGER TO' : 'PICK UP A PASSENGER AT') : 'FLY TO', t.name, C.gold);
-  if (stage === 'landing') banner(160, session.practice ? 'PRACTICE COMPLETE' : 'FLIGHT COMPLETE', ride ? `DELIVERED ${session.delivered}` : `FOUND ${session.found} OF ${session.items.length}`, C.gold);
+  if (stage === 'landing') banner(midX(), session.practice ? 'PRACTICE COMPLETE' : 'FLIGHT COMPLETE', ride ? `DELIVERED ${session.delivered}` : `FOUND ${session.found} OF ${session.items.length}`, C.gold);
   if (session.phase === 'verdict') banner(cx, t.status === 'found' ? (session.practice ? 'FOUND!' : `FOUND! +${t.points}`) : "TIME'S UP - MISSED", t.name, t.status === 'found' ? C.green : C.red);
-  if (stage === 'fly') warning(cam, cx); hud();
-  if (paused) { screen.shadeRect(0, 0, SW, VIEW_H, C.shadow, 0.55); screen.text('big', 'PAUSED', 160, 52, chrome, { scale: 2, align: 'center', outline: OUTLINE }); ['RESUME', 'SETTINGS', 'QUIT TO TITLE'].forEach((n, i) => { const on = i === pauseRow; if (on) screen.rect(100, 79 + i * 14, 120, 12, C.panelHi); screen.text('small', n, 160, 82 + i * 14, on ? C.gold : C.white, { align: 'center' }); }); }
+  if (stage === 'fly') warning(cam, cx); hud(); if (TOUCH) buttons();
+  if (paused) { const L = pauseLayout(), mid = midX(); screen.shadeRect(0, 0, SW, VIEW_H, C.shadow, 0.55); screen.text('big', 'PAUSED', mid, L.y - 30, chrome, { scale: 2, align: 'center', outline: OUTLINE }); ['RESUME', 'SETTINGS', 'QUIT TO TITLE'].forEach((n, i) => { const on = i === pauseRow; if (on || TOUCH) screen.rect(mid - 60, L.y - 3 - (TOUCH ? 3 : 0) + i * L.row, 120, TOUCH ? 18 : 12, on ? C.panelHi : C.panel); screen.text('small', n, mid, L.y + i * L.row, on ? C.gold : C.white, { align: 'center' }); }); }
 }
 function drawDust(cam) { for (const p of dust) { const y = Math.round(p.y) - cam.y; if (y < VIEW_H) for (const [i, j] of [[0, 0], [1, 0], [0, 1]]) screen.blend(Math.round(p.x) - cam.x + i, y + j, hex('#f4e6ba'), Math.min(0.75, p.life * 1.8)); } }
 function drawConfetti(cam) { for (const p of confetti) { const y = Math.round(p.y) - cam.y; if (y < VIEW_H) screen.dot(Math.round(p.x) - cam.x, y, p.c); } }
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'], miles = (t) => Math.round((Math.hypot(t.x - heli.x, t.y - heli.y) * pack.metersPerPixel) / 1609);
 /** Position readout, joined by compass and speed while moving. */
 function instruments() {
-  const [lon, lat] = geo.toLL(heli.x, heli.y), at = `${latText(lat)} ${lonText(lon)}`, v = Math.hypot(heli.vx, heli.vy), moving = v > 6, w = moving ? 76 : 48, h = moving ? 26 : 9, y = VIEW_H - h - 2;
-  screen.shadeRect(2, y, w, h, C.shadow, 0.68);
-  if (!moving) { screen.text('small', at, 4, y + 2, C.white); return; }
-  const a = Math.atan2(heli.vx, -heli.vy), cx = 14, cy = y + 13;
+  const [lon, lat] = geo.toLL(heli.x, heli.y), at = `${latText(lat)} ${lonText(lon)}`, v = Math.hypot(heli.vx, heli.vy), moving = v > 6, w = moving ? 76 : 48, h = moving ? 26 : 9, y = VIEW_H - h - 2, l = SAFE.l;
+  screen.shadeRect(2 + l, y, w, h, C.shadow, 0.68);
+  if (!moving) { screen.text('small', at, 4 + l, y + 2, C.white); return; }
+  const a = Math.atan2(heli.vx, -heli.vy), cx = 14 + l, cy = y + 13;
   for (let i = 0; i < 40; i++) { const q = (i / 40) * Math.PI * 2; screen.dot(cx + Math.round(Math.cos(q) * 10), cy + Math.round(Math.sin(q) * 10), i % 10 === 0 ? C.white : C.dim); }
   screen.rect(cx, cy - 10, 1, 3, C.red);
   for (let r = -4; r <= 7; r++) { const x = cx + Math.round(Math.sin(a) * r), Y = cy - Math.round(Math.cos(a) * r); screen.dot(x, Y, r > 0 ? C.gold : C.pale); if (r > 0 && r < 4) { screen.dot(x + Math.round(Math.cos(a)), Y + Math.round(Math.sin(a)), C.gold); screen.dot(x - Math.round(Math.cos(a)), Y - Math.round(Math.sin(a)), C.gold); } }
   const deg = Math.round(((a * 180) / Math.PI + 360) % 360) % 360;
-  screen.text('small', `${Math.round((v / RULES.speed) * 150)} MPH`, 29, y + 3, C.gold); screen.text('small', `${POINTS[Math.round(deg / 45) % 8]} ${String(deg).padStart(3, '0')}`, 29, y + 11, C.white); screen.text('small', at, 29, y + 19, C.pale);
+  screen.text('small', `${Math.round((v / RULES.speed) * 150)} MPH`, 29 + l, y + 3, C.gold); screen.text('small', `${POINTS[Math.round(deg / 45) % 8]} ${String(deg).padStart(3, '0')}`, 29 + l, y + 11, C.white); screen.text('small', at, 29 + l, y + 19, C.pale);
 }
 function banner(cx, small, big, color) {
-  const w = Math.max(screen.width('big', big), screen.width('small', small)) + 16, x = cx - (w >> 1);
-  screen.shadeRect(x, 12, w, 23, C.shadow, 0.72); screen.rect(x, 12, w, 1, color); screen.rect(x, 34, w, 1, color);
-  screen.text('small', small, cx, 15, C.white, { align: 'center' }); screen.text('big', big, cx, 23, color, { align: 'center', shadow: C.shadow });
+  const w = Math.max(screen.width('big', big), screen.width('small', small)) + 16, x = cx - (w >> 1), y = 12 + SAFE.t;
+  screen.shadeRect(x, y, w, 23, C.shadow, 0.72); screen.rect(x, y, w, 1, color); screen.rect(x, y + 22, w, 1, color);
+  screen.text('small', small, cx, y + 3, C.white, { align: 'center' }); screen.text('big', big, cx, y + 11, color, { align: 'center', shadow: C.shadow });
 }
-function warning(cam, cx = 160) {
+function warning(cam, cx = midX()) {
   if (edge.outside <= RULES.edgeGrace) return;
-  const on = ms % 600 < 420, y = state === 'play' && session.phase !== 'fly' ? 40 : 14, lines = card > 0.5 ? ['YOU ARE LEAVING', `THE ${pack.regionNoun}`] : [`YOU ARE LEAVING THE ${pack.regionNoun}`];
+  const on = ms % 600 < 420, y = state === 'play' && session.phase !== 'fly' ? 40 + SAFE.t : 14 + SAFE.t, lines = card > 0.5 || SW < 260 ? ['YOU ARE LEAVING', `THE ${pack.regionNoun}`] : [`YOU ARE LEAVING THE ${pack.regionNoun}`];
   const w = Math.max(...lines.map((l) => screen.width('big', l))) + 10; screen.rect(cx - (w >> 1), y, w, 3 + lines.length * 10, on ? C.red : hex('#7a1c20'));
   lines.forEach((l, n) => screen.text('big', l, cx, y + 3 + n * 10, C.white, { align: 'center', shadow: C.shadow }));
   const x = Math.round(heli.x) - cam.x, hy = Math.round(heli.y) - cam.y, a = Math.atan2(edge.y - heli.y, edge.x - heli.x), r = 30 + Math.sin(ms / 110) * 4;
@@ -287,29 +311,53 @@ function borderMask(x, y) {
   const k = y * pack.width + x; if (!maskCache.has(k)) maskCache.set(k, borderCheck(pack.outline, x, y).outside > 0); return maskCache.get(k);
 }
 function hud() {
-  const y = VIEW_H; screen.panel(0, y, SW, SH - y, C.panel, C.panelHi, C.panelLo); screen.rect(2, y + 2, 24, 22, C.panelLo); radar(3, y + 2);
+  if (TALL) { tallHud(); return; }
+  const y = VIEW_H, l = SAFE.l, end = SW - SAFE.r - 5, side = end - 65; statusBar();
   const t = session.target, f = session.left / session.limit, low = f < 0.25 && session.phase === 'fly';
-  if (stage === 'landing') { screen.text('big', 'LANDING', 31, y + (session.practice ? 9 : 4), C.gold, { shadow: C.shadow }); }
-  else screen.text('small', session.practice ? 'NEXT' : session.kind === 'passenger' ? (session.carrying ? 'TO' : 'PICKUP') : 'FLY TO', 31, y + 5, C.dim);
-  if (stage !== 'landing') screen.text('big', t.name, 58, y + 4, C.gold, { shadow: C.shadow });
+  if (stage === 'landing') { screen.text('big', 'LANDING', 31 + l, y + (session.practice ? 9 : 4), C.gold, { shadow: C.shadow }); }
+  else screen.text('small', orders(), 31 + l, y + 5, C.dim);
+  if (stage !== 'landing') screen.text('big', t.name, 58 + l, y + 4, C.gold, { shadow: C.shadow });
   if (session.practice) {
     if (stage !== 'landing') {
-      const dx = t.x - heli.x, dy = t.y - heli.y, way = ['EAST', 'SOUTHEAST', 'SOUTH', 'SOUTHWEST', 'WEST', 'NORTHWEST', 'NORTH', 'NORTHEAST'][Math.round(Math.atan2(dy, dx) / (Math.PI / 4) + 8) % 8], mi = miles(t);
-      screen.text('small', `${mi} MILES ${way}`, 31, y + 16, C.white); screen.text('small', 'ENTER: SKIP TO NEXT CITY', 238, y + 16, C.dim, { align: 'right' });
+      screen.text('small', bearing(t), 31 + l, y + 16, C.white); screen.text('small', TOUCH ? 'TAP HERE: SKIP TO NEXT CITY' : 'ENTER: SKIP TO NEXT CITY', end - 77, y + 16, C.dim, { align: 'right' });
     }
-    screen.text('small', 'FREE FLY', 315, y + 5, C.pale, { align: 'right' }); screen.text('small', `FOUND ${session.found}/${session.items.length}`, 315, y + 16, C.green, { align: 'right' }); return;
+    screen.text('small', 'FREE FLY', end, y + 5, C.pale, { align: 'right' }); screen.text('small', `FOUND ${session.found}/${session.items.length}`, end, y + 16, C.green, { align: 'right' }); return;
   }
-  screen.rect(30, y + 14, 212, 9, C.shadow);
-  const n = 52, lit = Math.ceil(f * n), col = f > 0.5 ? C.green : f > 0.25 ? C.gold : C.red;
-  for (let i = 0; i < n; i++) { const c = i >= lit ? hex('#20264a') : low && ms % 300 < 130 ? C.white : col; screen.rect(32 + i * 4, y + 16, 3, 5, c); if (i < lit) screen.rect(32 + i * 4, y + 16, 3, 1, mix(c, C.white, 0.55)); }
-  screen.text('small', 'SCORE', 250, y + 5, C.dim); screen.text('big', String(session.score).padStart(4, '0'), 315, y + 4, C.white, { align: 'right', shadow: C.shadow });
-  const ride = session.kind === 'passenger'; screen.text('small', ride ? 'DELIVERED' : 'FOUND', 250, y + 16, C.dim); screen.text('small', ride ? String(session.delivered) : `${session.found}/${session.items.length}`, 315, y + 16, C.green, { align: 'right' });
+  timeBar(30 + l, y + 14, side - 38 - l, f, low);
+  screen.text('small', 'SCORE', side, y + 5, C.dim); screen.text('big', String(session.score).padStart(4, '0'), end, y + 4, C.white, { align: 'right', shadow: C.shadow });
+  const ride = session.kind === 'passenger'; screen.text('small', ride ? 'DELIVERED' : 'FOUND', side, y + 16, C.dim); screen.text('small', ride ? String(session.delivered) : `${session.found}/${session.items.length}`, end, y + 16, C.green, { align: 'right' });
+}
+function statusBar() { screen.panel(0, VIEW_H, SW, HUD_H, C.panel, C.panelHi, C.panelLo); screen.rect(2 + SAFE.l, VIEW_H + 2, 24, 22, C.panelLo); radar(3 + SAFE.l, VIEW_H + 2); }
+const orders = () => (session.practice ? 'NEXT' : session.kind === 'passenger' ? (session.carrying ? 'TO' : 'PICKUP') : 'FLY TO');
+const bearing = (t) => `${miles(t)} MILES ${['EAST', 'SOUTHEAST', 'SOUTH', 'SOUTHWEST', 'WEST', 'NORTHWEST', 'NORTH', 'NORTHEAST'][Math.round(Math.atan2(t.y - heli.y, t.x - heli.x) / (Math.PI / 4) + 8) % 8]}`;
+function timeBar(x, y, w, f, low) {
+  const n = Math.floor((w - 4) / 4), lit = Math.ceil(f * n), col = f > 0.5 ? C.green : f > 0.25 ? C.gold : C.red; screen.rect(x, y, n * 4 + 4, 9, C.shadow);
+  for (let i = 0; i < n; i++) { const c = i >= lit ? hex('#20264a') : low && ms % 300 < 130 ? C.white : col; screen.rect(x + 2 + i * 4, y + 2, 3, 5, c); if (i < lit) screen.rect(x + 2 + i * 4, y + 2, 3, 1, mix(c, C.white, 0.55)); }
+}
+/** The status bar on an upright phone: taller and narrower, with the same facts. */
+function tallHud() {
+  const y = VIEW_H, end = SW - 5, t = session.target, f = session.left / session.limit, landing = stage === 'landing', ride = session.kind === 'passenger'; statusBar();
+  if (!landing) screen.text('small', orders(), 31, y + 4, C.dim); screen.text('big', landing ? 'LANDING' : t.name, 31, y + 12, C.gold, { shadow: C.shadow });
+  const tally = ride ? `DELIVERED ${session.delivered}` : `FOUND ${session.found}/${session.items.length}`;
+  if (session.practice) {
+    screen.text('small', 'FREE FLY', end, y + 4, C.pale, { align: 'right' }); screen.text('small', tally, end, y + 26, C.green, { align: 'right' }); if (landing) return;
+    screen.text('small', bearing(t), 31, y + 26, C.white); screen.panel(end - 37, y + 11, 38, 11, C.panelHi, C.dim, C.panelLo); screen.text('small', 'SKIP >', end - 18, y + 14, C.white, { align: 'center' }); return;
+  }
+  screen.text('small', 'SCORE', end, y + 4, C.dim, { align: 'right' }); screen.text('big', String(session.score).padStart(4, '0'), end, y + 12, C.white, { align: 'right', shadow: C.shadow });
+  timeBar(3, y + 25, SW - 14 - screen.width('small', tally), f, f < 0.25 && session.phase === 'fly'); screen.text('small', tally, end, y + 27, C.green, { align: 'right' });
+}
+/** Pause and flight log buttons for fingers. */
+function buttons() {
+  const x = SAFE.l + 3; for (const i of [0, 1]) { const y = buttonY(i), on = i === 1 && pinned; screen.shadeRect(x, y, BUTTON, BUTTON, on ? C.gold : C.shadow, on ? 0.5 : 0.62); }
+  for (const i of [0, 7]) screen.rect(x + 7 + i, buttonY(0) + 6, 3, 11, C.white);
+  for (const j of [0, 5, 10]) { screen.rect(x + 5, buttonY(1) + 6 + j, 2, 2, C.gold); screen.rect(x + 9, buttonY(1) + 6 + j, 9, 2, C.white); }
 }
 const logItems = () => (session.kind === 'passenger' ? session.items.slice(-12) : session.items);
 const logName = (t) => (t.job === 'dropoff' ? `> ${t.name}` : t.name);
 const cardWidth = () => 81 + Math.max(48, ...logItems().map((t) => screen.width('small', logName(t))));
+const logRow = () => Math.min(10, Math.floor(146 / logItems().length)), cardHeight = () => 20 + logRow() * logItems().length, cardTop = () => SAFE.t + (TALL ? 41 : 4);
 function scorecard(x, y, W) {
-  const items = logItems(), row = Math.min(10, Math.floor(146 / items.length)), h = 20 + row * items.length, far = x + W - 4, long = far - 15, lat = long - 24;
+  const items = logItems(), row = logRow(), h = cardHeight(), far = x + W - 4, long = far - 15, lat = long - 24;
   screen.shadeRect(x + 3, y + 3, W, h, C.shadow, 0.45); screen.rect(x, y, W, h, C.paper); screen.rect(x, y, W, 11, hex('#b0483c')); screen.rect(x + W - 1, y, 1, h, C.paperLo); screen.rect(x, y + h - 1, W, 1, C.paperLo);
   for (let i = 5; i < W - 2; i += 8) { screen.rect(x + i, y + 1, 2, 3, C.paperLo); screen.rect(x + i, y - 2, 2, 4, C.dim); }
   screen.text('small', 'FLIGHT LOG', x + 5, y + 5, C.white); screen.text('small', 'LAT', lat, y + 5, C.paper, { align: 'right' }); screen.text('small', 'LON', long, y + 5, C.paper, { align: 'right' }); screen.text('small', 'MI', far, y + 5, C.paper, { align: 'right' });
@@ -336,24 +384,26 @@ function titleRows() {
 }
 function drawTitle() {
   const { width, height } = pack, fx = quality.fx, fit = (v, max) => Math.round(Math.max(0, Math.min(max, v)));
-  const cam = { x: fit(heli.x + look.x - 240, width - SW), y: fit(heli.y + look.y - 122, height - SH) }, t = session.target; // the demo flies in the space beside the menu
+  const L = titleLayout(), cam = { x: fit(heli.x + look.x - L.freeX + (TALL ? 0 : 2), width - SW), y: fit(heli.y + look.y - L.freeY, height - SH) }, t = session.target; // the demo flies in the space beside the menu
   world.palette(fx.glints ? ms : 0, 0); world.ground(screen, cam, SH); if (fx.traffic) world.traffic(screen, cam, 1 / 60); if (fx.clouds) world.cloudShadows(screen, cam, ms);
   for (const i of session.items) if (i.status === 'found') world.flag(screen, cam, i, true);
   world.names(screen, cam, (p) => known.has(p.id));
   const g = session.glow(heli); if (g > 0) world.glow(screen, cam, t, 0.35 + g * 0.65, ms);
   drawDust(cam); world.helicopter(screen, cam, heli, fleet); drawConfetti(cam); if (fx.clouds) world.cloudTops(screen, cam, ms);
-  screen.shadeRect(0, 0, SW, 64, C.shadow, 0.38); screen.shadeRect(6, 80, 158, 92, C.shadow, 0.72); screen.shadeRect(0, 176, SW, 24, C.shadow, 0.72);
-  screen.text('big', 'GEO COPTER', 160, 14, chrome, { scale: 3, align: 'center', outline: OUTLINE, shadow: C.shadow });
-  screen.text('big', pack.name, 160, 47, C.white, { align: 'center', outline: OUTLINE });
+  const mid = midX(), top = SAFE.t, end = SH - SAFE.b;
+  screen.shadeRect(0, 0, SW, L.head, C.shadow, 0.38); screen.shadeRect(L.x, L.y, L.w, L.h, C.shadow, 0.72); screen.shadeRect(0, end - 24, SW, SH - end + 24, C.shadow, 0.72);
+  if (TALL) ['GEO', 'COPTER'].forEach((s, i) => screen.text('big', s, mid, top + 10 + i * 34, chrome, { scale: 4, align: 'center', outline: OUTLINE, shadow: C.shadow }));
+  else screen.text('big', 'GEO COPTER', mid, 14, chrome, { scale: 3, align: 'center', outline: OUTLINE, shadow: C.shadow });
+  screen.text('big', pack.name, mid, TALL ? top + 82 : 47, C.white, { align: 'center', outline: OUTLINE });
   const rows = titleRows();
   rows.forEach((r, i) => {
-    const y = TITLE_Y + i * TITLE_ROW, on = i === menu; if (on) screen.shadeRect(9, y - 4, 152, 14, C.orange, 0.55);
-    screen.text('big', r.name, 14, y, on ? C.gold : C.pale, { shadow: C.shadow }); if (r.value) screen.text('small', on ? `< ${r.value} >` : r.value, 157, y + 1, on ? C.white : C.dim, { align: 'right' });
+    const y = L.y + 8 + i * L.row, on = i === menu; if (on) screen.shadeRect(L.x + 3, y - 4, L.w - 6, 14, C.orange, 0.55);
+    screen.text('big', r.name, L.x + 8, y, on ? C.gold : C.pale, { shadow: C.shadow }); if (r.value) screen.text('small', on || TOUCH ? `< ${r.value} >` : r.value, L.x + L.w - 7, y + 1, on ? C.white : TOUCH ? C.pale : C.dim, { align: 'right' });
   });
-  const row = rows[menu]; screen.text('small', row.note, 14, 156, C.white); if (row.best) screen.text('small', `BEST ${row.best}`, 14, 164, C.green);
-  screen.text('small', session.phase === 'verdict' ? `FOUND ${t.name}` : stage === 'fly' ? `DEMO: FLYING TO ${t.name}` : 'DEMO', 242, 166, C.gold, { align: 'center', outline: OUTLINE });
-  screen.text('small', 'ARROWS OR WASD: FLY    TAB: FLIGHT LOG    P: PAUSE    M: SOUND', 160, 181, C.pale, { align: 'center' });
-  screen.text('small', 'UP AND DOWN: CHOOSE    LEFT AND RIGHT: DIFFICULTY    ENTER: START', 160, 190, ms % 900 < 600 ? C.gold : C.dim, { align: 'center' });
+  const row = rows[menu]; screen.text('small', row.note, L.x + 8, L.y + L.h - 16, C.white); if (row.best) screen.text('small', `BEST ${row.best}`, L.x + 8, L.y + L.h - 8, C.green);
+  screen.text('small', session.phase === 'verdict' ? `FOUND ${t.name}` : stage === 'fly' ? `DEMO: FLYING TO ${t.name}` : 'DEMO', L.freeX, L.demoY, C.gold, { align: 'center', outline: OUTLINE });
+  screen.text('small', TOUCH ? 'IN THE AIR, HOLD A FINGER WHERE YOU WANT TO GO' : 'ARROWS OR WASD: FLY    TAB: FLIGHT LOG    P: PAUSE    M: SOUND', mid, end - 19, C.pale, { align: 'center' });
+  screen.text('small', TOUCH ? 'TAP A MODE TO START, OR ITS LEVEL TO CHANGE IT' : 'UP AND DOWN: CHOOSE    LEFT AND RIGHT: DIFFICULTY    ENTER: START', mid, end - 10, ms % 900 < 600 ? C.gold : C.dim, { align: 'center' });
 }
 /** Places to show on the results map. A long passenger run lists its most recent stops once each. */
 let resFor, resItems;
@@ -379,46 +429,47 @@ function overviewLabels() { // tries many placement orders and keeps the one wit
 }
 let ovFor, ovItems;
 function drawResults() {
-  world.palette(ms, 0); screen.fill(C.ink); screen.panel(0, 0, 180, SH, C.panel, C.panelHi, C.panelLo);
-  const { w, h } = pack.overview; for (let y = 0; y < h; y++) for (let x = 0; x < Math.min(w, 176); x++) screen.dot(x + 2, y + 2, world.pal[pack.overviewMap[y * w + x]]);
+  const list = results(), n = list.length, L = resultsLayout(n);
+  world.palette(ms, 0); screen.fill(C.ink); screen.panel(L.mx, L.my, 180, 200, C.panel, C.panelHi, C.panelLo);
+  const { w, h } = pack.overview; for (let y = 0; y < h; y++) for (let x = 0; x < Math.min(w, 176); x++) screen.dot(L.mx + x + 2, L.my + y + 2, world.pal[pack.overviewMap[y * w + x]]);
   if (ovFor !== session) { ovFor = session; ovItems = overviewLabels(); }
-  for (const { t, x, y } of ovItems) { const ok = t.status === 'found'; screen.rect(x - 2, y - 2, 5, 5, OUTLINE); screen.rect(x - 1, y - 1, 3, 3, ok ? C.green : C.red); }
-  for (const { t, lx, ly } of ovItems) screen.text('small', t.name, lx, ly, t.status === 'found' ? C.white : hex('#ffa898'), { outline: OUTLINE });
-  const list = results(), n = list.length, ride = session.kind === 'passenger', f = ride ? Math.min(1, session.delivered / 15) : session.found / n, rank = session.practice ? 'WELL FLOWN!' : f === 1 ? 'ACE PILOT!' : f >= 0.8 ? 'CAPTAIN' : f >= 0.5 ? 'NAVIGATOR' : f >= 0.25 ? 'CO-PILOT' : 'ROOKIE';
-  screen.text('big', rank, 250, 6, chrome, { align: 'center', outline: OUTLINE });
-  screen.text('small', ride ? `PASSENGERS DELIVERED: ${session.delivered}` : `FOUND ${session.found} OF ${n}`, 250, 18, C.pale, { align: 'center' }); if (session.practice) screen.text('small', 'READY TO TRY IT AGAINST THE CLOCK?', 250, 30, C.gold, { align: 'center' });
-  else screen.text('big', `SCORE ${session.score}`, 250, 27, C.gold, { align: 'center' });
-  if (!session.practice) screen.text('small', session.score > best ? 'NEW BEST SCORE!' : `BEST ${best}`, 250, 38, session.score > best && ms % 500 < 300 ? C.white : C.green, { align: 'center' });
-  const cols = n > 16 ? 2 : 1, rows = Math.ceil(n / cols), rh = Math.min(10, Math.floor(116 / rows));
+  for (const { t, x, y } of ovItems) { const ok = t.status === 'found', X = L.mx + x, Y = L.my + y; screen.rect(X - 2, Y - 2, 5, 5, OUTLINE); screen.rect(X - 1, Y - 1, 3, 3, ok ? C.green : C.red); }
+  for (const { t, lx, ly } of ovItems) screen.text('small', t.name, L.mx + lx, L.my + ly, t.status === 'found' ? C.white : hex('#ffa898'), { outline: OUTLINE });
+  const ride = session.kind === 'passenger', f = ride ? Math.min(1, session.delivered / 15) : session.found / n, rank = session.practice ? 'WELL FLOWN!' : f === 1 ? 'ACE PILOT!' : f >= 0.8 ? 'CAPTAIN' : f >= 0.5 ? 'NAVIGATOR' : f >= 0.25 ? 'CO-PILOT' : 'ROOKIE';
+  screen.text('big', rank, L.hx, L.hy + 6, chrome, { align: 'center', outline: OUTLINE });
+  screen.text('small', ride ? `PASSENGERS DELIVERED: ${session.delivered}` : `FOUND ${session.found} OF ${n}`, L.hx, L.hy + 18, C.pale, { align: 'center' }); if (session.practice) screen.text('small', 'READY TO TRY IT AGAINST THE CLOCK?', L.hx, L.hy + 30, C.gold, { align: 'center' });
+  else screen.text('big', `SCORE ${session.score}`, L.hx, L.hy + 27, C.gold, { align: 'center' });
+  if (!session.practice) screen.text('small', session.score > best ? 'NEW BEST SCORE!' : `BEST ${best}`, L.hx, L.hy + 38, session.score > best && ms % 500 < 300 ? C.white : C.green, { align: 'center' });
   list.forEach((t, i) => {
-    const x = 184 + Math.floor(i / rows) * 68, y = 48 + (i % rows) * rh, ok = t.status === 'found', X = cols === 1 ? x + 22 : x;
+    const X = L.lx + Math.floor(i / L.rows) * L.gap, y = L.top + (i % L.rows) * L.rh, ok = t.status === 'found';
     screen.rect(X, y, 5, 5, ok ? C.green : C.red); if (!ok) screen.rect(X + 6, y + 2, screen.width('small', t.name) + 4, 1, C.red); screen.text('small', t.name, X + 8, y, ok ? C.white : hex('#ffc0b4'));
   });
-  ['PLAY AGAIN', 'FLY OVER THE ANSWERS', 'TITLE SCREEN'].forEach((s, i) => { const y = 169 + i * 10, on = i === choice; if (on) screen.rect(184, y - 2, 132, 9, C.panelHi); screen.text('small', s, 250, y, on ? C.gold : C.pale, { align: 'center' }); });
+  ['PLAY AGAIN', 'FLY OVER THE ANSWERS', 'TITLE SCREEN'].forEach((s, i) => { const y = L.by + i * L.bh, on = i === choice; if (on || TOUCH) screen.rect(L.bx, y, L.bw, L.bh - (TOUCH ? 2 : 1), on ? C.panelHi : C.panel); screen.text('small', s, L.bx + (L.bw >> 1), y + ((L.bh - 6) >> 1), on ? C.gold : C.pale, { align: 'center' }); });
 }
 function drawExplore(dt) {
   const cam = drawScene(dt);
   const missed = new Set(); for (const t of results()) { world.flag(screen, cam, t, t.status === 'found'); known.add(t.id); if (t.status !== 'found' && !(t.id in pack.landmarks)) missed.add(t); }
   world.names(screen, cam, (p) => (p.landmark || known.has(p.id)) && ![...missed].some((t) => t.id === p.id)); for (const t of missed) world.name(screen, cam, t, hex('#ffa898'));
   world.helicopter(screen, cam, heli, fleet); instruments(); warning(cam);
-  screen.panel(0, VIEW_H, SW, SH - VIEW_H, C.panel, C.panelHi, C.panelLo); screen.rect(2, VIEW_H + 2, 24, 22, C.panelLo); radar(3, VIEW_H + 2);
-  screen.text('big', 'EXPLORE THE ANSWERS', 34, VIEW_H + 5, C.gold); screen.text('small', 'GREEN FLAG: FOUND   RED FLAG: MISSED   ENTER: BACK', 34, VIEW_H + 16, C.pale);
+  statusBar(); const x = 34 + SAFE.l, key = 'GREEN FLAG: FOUND   RED FLAG: MISSED', back = TOUCH ? 'TAP HERE: BACK' : 'ENTER: BACK';
+  screen.text('big', 'EXPLORE THE ANSWERS', x, VIEW_H + 5, C.gold); screen.text('small', TALL ? key : `${key}   ${back}`, x, VIEW_H + 16, C.pale); if (TALL) screen.text('small', back, x, VIEW_H + 26, C.white);
 }
 
 let last = 0;
 function tick(now) { requestAnimationFrame(tick); const gap = now - last; last = now; frame(gap); quality.frame(gap); }
 function frame(gap) {
+  screen.fit();
   const dt = Math.min(gap, 50) / 1000; if (!paused) { ms += dt * 1000; if (heli) heli.spin += dt * 21 * heli.power; }
-  if (state === 'loading') { screen.fill(C.ink); screen.text('big', 'LOADING MAP...', 160, 96, C.gold, { align: 'center' }); screen.present(); input.endFrame(); return; }
+  if (state === 'loading') { screen.fill(C.ink); screen.text('big', 'LOADING MAP...', midX(), (SH >> 1) - 4, C.gold, { align: 'center' }); screen.present(); input.endFrame(); return; }
   update(dt); input.endFrame(); if (state === 'loading') return;
   if (state === 'title') drawTitle(); else if (state === 'play') drawPlay(dt); else if (state === 'results') drawResults(); else drawExplore(dt);
   if (settings) drawSettings();
-  if (showFps) { const s = `${Math.round(quality.fps)} FPS  ${quality.fx.name}`; screen.rect(0, 0, screen.width('small', s) + 4, 9, C.shadow); screen.text('small', s, 2, 2, C.white); }
-  if (!soundOn()) screen.text('small', 'MUTE', 316, 2, C.dim, { align: 'right', outline: OUTLINE });
+  if (showFps) { const s = `${Math.round(quality.fps)} FPS  ${quality.fx.name}`; const x = TOUCH ? SAFE.l + BUTTON + 6 : 0, y = SAFE.t; screen.rect(x, y, screen.width('small', s) + 4, 9, C.shadow); screen.text('small', s, x + 2, y + 2, C.white); }
+  if (!soundOn()) screen.text('small', 'MUTE', SW - SAFE.r - 4, SAFE.t + 2, C.dim, { align: 'right', outline: OUTLINE });
   screen.present();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') { paused = true; pauseRow = 0; engine(0, 0); } });
-window.geocopter = { get heli() { return heli; }, get session() { return session; }, get state() { return state; }, get stage() { return stage; }, get rider() { return rider; }, get known() { return known; }, quality, step: frame }; // for debugging and tests
+window.geocopter = { get heli() { return heli; }, get session() { return session; }, get state() { return state; }, get stage() { return stage; }, get rider() { return rider; }, get known() { return known; }, get onScreen() { return heliOnScreen(); }, quality, step: frame }; // for debugging and tests
 requestAnimationFrame(tick);
 (async () => {
   try { packs = globalThis.MAP_PACKS ? Object.keys(globalThis.MAP_PACKS) : await (await fetch('packs/index.json')).json(); await usePack(0); }

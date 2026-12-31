@@ -5,7 +5,8 @@ A 16-bit style geography game. Fly a helicopter over a pixel-art map and find ea
 **[Play it now](https://brianwilgus.github.io/geocopter/)** in your browser.
 
 - **Play offline:** open `dist/geo-copter.html`, or run `npm start` and go to http://localhost:8123
-- **Controls:** arrows or WASD to fly (or hold the mouse / a finger where you want to go), Tab for the flight log, P to pause, M for sound, F for the frame rate
+- **Controls:** arrows or WASD to fly (or hold the mouse where you want to go), Tab for the flight log, P to pause, M for sound, F for the frame rate
+- **Phones and tablets:** play upright or sideways, and turn the device whenever you like. Hold a finger where you want to go. The two buttons in the top corner pause the game and open the flight log
 
 ![The title screen, with a helicopter flying itself behind the menu](docs/title.png)
 
@@ -107,6 +108,7 @@ The tools need Node 22 or newer. There are no packages to install.
 | Path | What it does |
 | --- | --- |
 | `src/` | The game. `session.js` holds the rules and tuning numbers (speed, how close a place glows or shows its name, border limits); `passenger.js` holds Passenger Mode and its timing; `ground.js` picks start and landing spots |
+| `src/screen.js` | The pixel screen: 320x200 on a computer, or the device's own shape on a phone or tablet |
 | `packs/` | Finished maps the game loads, listed in `packs/index.json` |
 | `tools/packs/*.mjs` | One definition file per map: area, places, difficulty sets, labels |
 | `tools/build-map.mjs`, `tools/lib/draw.mjs` | Turn real geographic data into the pixel-art map |
@@ -116,7 +118,7 @@ The tools need Node 22 or newer. There are no packages to install.
 
 The live site is served by GitHub Pages straight from `main`, so anything merged there goes live within a minute or two.
 
-After changing anything in `src/` or `packs/`, run `npm run build` to refresh the single-file version. Run `npm test` to check the rules and map data, and to play every mode from start to finish.
+After changing anything in `src/` or `packs/`, run `npm run build` to refresh the single-file version. Run `npm test` to check the rules and map data, and to play every mode from start to finish, by keyboard and by touch.
 
 ## Changing destinations on an existing map
 
