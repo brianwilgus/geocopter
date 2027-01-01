@@ -29,7 +29,7 @@ When a run ends, the results screen labels every place on the map, and you can f
 - **Latitude and longitude:** there is a line every half degree, and your own position is always at the bottom left
 - **Compass and speed:** shown at the bottom left while you are moving, under the name of your helicopter
 - **Flight log (Tab):** lists each place with its latitude, longitude and distance from you in miles
-- **State line:** cross it and the map turns grey, with an arrow pointing back
+- **State line:** fly over another state and the map turns grey, with an arrow pointing back. Open water is free to cross, unless you go a long way out to sea
 
 ### The garage
 
@@ -177,13 +177,11 @@ To add a landmark, draw its icon in `tools/lib/icons.mjs` and list it under `lan
 
 Every place also needs a name and a short story in `tools/packs/georgia-guide.mjs`, which fills both the logbook and the picture guide. The map build stops if one is missing. Run `npm run guide` afterwards to refresh the picture guide.
 
-## Adding another US state
+## Adding another state
 
-1. Copy `tools/packs/georgia.mjs` to, say, `tennessee.mjs`. Set `id`, `name`, the Census `fips` code, `bounds`, `projection`, `start`, cities, the same number of landmarks, and labels. Write a story for each place in `tennessee-guide.mjs` beside it.
-2. Run `node tools/fetch-data.mjs tennessee`, then `node tools/build-map.mjs tennessee`.
-3. Add `"tennessee"` to `packs/index.json` and run `npm run build`. The title screen then lets players switch maps with left/right.
+[Rules for every state and province](docs/STATE-RULES.md) covers what every map shares, what makes each one its own, and a step-by-step checklist.
 
-Maps outside the lower 48 states need different source data, because the land cover, road and river sources are US government ones. The game itself only needs the two files in `packs/`, so any tool that writes the same format will work.
+The game itself only needs the two files in `packs/`, so any tool that writes the same format will work.
 
 ## Data sources
 

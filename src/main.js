@@ -13,7 +13,7 @@ import { PassengerSession } from './passenger.js';
 import { steer, turn } from './flight.js';
 import { mapFrame, latText, lonText } from './projection.js';
 import { Input } from './input.js';
-import { findGround, randomStart, patch } from './ground.js';
+import { findShore, randomStart, patch, edgeAt } from './ground.js';
 import { Quality, EFFECTS } from './quality.js';
 import { sfx, engine, setVoice, unlock, toggleSound, soundOn } from './audio.js';
 
@@ -28,7 +28,7 @@ const screen = new Screen(canvas), input = new Input(canvas), quality = new Qual
 input.onUse = unlock;
 let packs = [], packIndex = 0, pack, world, state = 'loading', ms = 0, showFps = false;
 let heli, look, grey = 0, warned = 0, edge, session, card = 0, pinned = false, confetti = [], menu = 0, choice = 1, geo, rider = null, goodbye = null, showGrid = true, bank = 0, wasNear = false, lastTick = 0, paused = false, best = null;
-let stage = 'fly', stageTime = 0, spot = null, levels = { cities: 0, passenger: 0, practice: 0 }, pauseRow = 0, settings = false, settingsRow = 0, dust = [];
+let stage = 'fly', stageTime = 0, spot = null, pace = 80, levels = { cities: 0, passenger: 0, practice: 0 }, pauseRow = 0, settings = false, settingsRow = 0, dust = [];
 let known = new Set(); // cities and landmarks named so far on this flight
 let visited = new Set(), note = null, cameFrom = 'title'; // places written down on this flight; the latest new page; where the logbook was opened
 let site = null, rewards = [], airtime = 0; // a crash site, if there is one today; things just unlocked; seconds in the air
@@ -85,12 +85,10 @@ function startGame(kind, set) {
 }
 /** Puts the next passenger on the ground where they are waiting. */
 function hail() { session.who = Math.floor(Math.random() * 6); rider = { x: session.goal.x, y: session.goal.y, who: session.who, pose: 'wave', waiting: true }; }
-function land() { stage = 'landing'; stageTime = 0; heli.downAt = undefined; spot = heli.craft.machine.floats && patch(pack, heli.x, heli.y).wet === 1 ? { x: heli.x, y: heli.y, wet: true } : homeGround(); }
-/** A landing spot, looked for from the border when the helicopter is outside it. */
-function homeGround() { const b = borderCheck(pack.outline, heli.x, heli.y), from = b.outside ? b : heli; return findGround(pack, from.x, from.y); }
+function land() { stage = 'landing'; stageTime = 0; heli.downAt = undefined; spot = heli.craft.machine.floats && patch(pack, heli.x, heli.y).wet === 1 ? { x: heli.x, y: heli.y, wet: true } : findShore(pack, heli.x, heli.y); pace = Math.max(80, Math.hypot(spot.x - heli.x, spot.y - heli.y) / 4); }
 /** Touch down beside a waiting passenger, or where they asked to go. */
 function pullOver() {
-  const { stand, job } = session.target; stage = 'stop'; stageTime = 0; heli.downAt = undefined;
+  const { stand, job } = session.target; stage = 'stop'; stageTime = 0; pace = 80; heli.downAt = undefined;
   if (job === 'pickup') { const side = patch(pack, stand.x + 17, stand.y).wet ? -17 : 17; spot = { x: stand.x + side, y: stand.y }; } else spot = stand;
 }
 function finish() {
@@ -109,7 +107,7 @@ function autopilot(dt) {
   else {
     const dx = spot.x - heli.x, dy = spot.y - heli.y, d = Math.hypot(dx, dy);
     if (heli.alt === 1 && d > 0.6 && stageTime < 6) { // glide over to the landing spot
-      const v = Math.min(80, 8 + d * 2.2), k = 1 - Math.exp(-dt * 6); heli.vx += ((dx / d) * v - heli.vx) * k; heli.vy += ((dy / d) * v - heli.vy) * k;
+      const v = Math.min(pace, 8 + d * 2.2), k = 1 - Math.exp(-dt * 6); heli.vx += ((dx / d) * v - heli.vx) * k; heli.vy += ((dy / d) * v - heli.vy) * k;
       const step = Math.min(1, d / (Math.hypot(heli.vx, heli.vy) * dt || 1)); heli.x += heli.vx * dt * step; heli.y += heli.vy * dt * step;
       if (d > 8) turn(heli, Math.atan2(dx, -dy), dt); heli.downAt = stageTime;
     } else {
@@ -146,10 +144,9 @@ function fly(dt, dir) {
   if (state === 'play') { book.totals.seconds += dt; book.totals.miles += (Math.hypot(heli.vx, heli.vy) * dt * pack.metersPerPixel) / 1609; }
   if (site && !site.found && state === 'play' && Math.hypot(site.x - heli.x, site.y - heli.y) < RULES.reveal) { site.found = ms; sfx.visitor(); rewards.push(...hangar.foundWreck()); writeDown('wreck', 'UNEXPLAINED', { x: site.x, y: site.y }); }
   if (state === 'play' && Math.random() < dt * 3 * strange()) sfx.static();
-  holdBack(heli, pack.band ??= rubberBand(pack.outline)); edge = borderCheck(pack.outline, heli.x, heli.y);
-  const away = edge.outside > RULES.edgeGrace;
-  grey = Math.max(0, Math.min(1, grey + (away ? dt : -dt) * 3));
-  if (away && state !== 'title' && ms - warned > 900) { sfx.warn(); warned = ms; }
+  holdBack(heli, pack.band ??= rubberBand(pack.outline)); edge = edgeAt(pack, heli.x, heli.y);
+  grey = Math.max(0, Math.min(1, grey + (edge.away ? dt : -dt) * 3));
+  if (edge.away && state !== 'title' && ms - warned > 900) { sfx.warn(); warned = ms; }
   const l = 1 - Math.exp(-dt * 2.2); look.x += (heli.vx * 0.34 - look.x) * l; look.y += (heli.vy * 0.22 - look.y) * l;
   hum(1, Math.hypot(heli.vx, heli.vy) / (RULES.speed * heli.stats.speed), bank);
 }
@@ -290,7 +287,7 @@ function drawPlay(dt) {
   if (justFound) world.name(screen, cam, { ...t, tag: [0, 19] }, C.gold); // clear of the helicopter
   drawConfetti(cam);
   if (quality.fx.clouds) world.cloudTops(screen, cam, ms);
-  if (session.practice && stage === 'fly' && session.phase !== 'verdict' && edge.outside <= RULES.edgeGrace) { // point the way to the next city
+  if (session.practice && stage === 'fly' && session.phase !== 'verdict' && !edge.away) { // point the way to the next city
     const a = Math.atan2(t.y - heli.y, t.x - heli.x), d = Math.hypot(t.x - heli.x, t.y - heli.y), q = 29 + Math.sin(ms / 160) * 2;
     if (d > 44) arrow(Math.round(heli.x) - cam.x + Math.cos(a) * q, Math.round(heli.y) - cam.y + Math.sin(a) * q, a, hex('#5ce0f4'));
   }
@@ -304,7 +301,7 @@ function drawPlay(dt) {
   if (session.phase === 'brief') banner(cx, session.practice ? 'NEXT CITY' : ride ? (session.carrying ? 'TAKE YOUR PASSENGER TO' : 'PICK UP A PASSENGER AT') : 'FLY TO', t.name, C.gold);
   if (stage === 'landing') banner(midX(), session.practice ? 'PRACTICE COMPLETE' : 'FLIGHT COMPLETE', ride ? `DELIVERED ${session.delivered}` : `FOUND ${session.found} OF ${session.items.length}`, C.gold);
   if (session.phase === 'verdict') banner(cx, t.status === 'found' ? (session.practice ? 'FOUND!' : `FOUND! +${t.points}`) : "TIME'S UP - MISSED", t.name, t.status === 'found' ? C.green : C.red);
-  if (site?.found && ms - site.found < 4200) banner(cx, 'THE COMPASS IS SPINNING...', 'CRASHED UFO FOUND!', hex('#8cffa0'), session.phase === 'fly' || edge.outside > RULES.edgeGrace ? 0 : 28);
+  if (site?.found && ms - site.found < 4200) banner(cx, 'THE COMPASS IS SPINNING...', 'CRASHED UFO FOUND!', hex('#8cffa0'), session.phase === 'fly' || edge.away ? 0 : 28);
   newPage(); if (stage === 'fly') warning(cam, cx); hud(); if (TOUCH) buttons();
   if (paused) { const L = pauseLayout(), mid = midX(); screen.shadeRect(0, 0, SW, VIEW_H, C.shadow, 0.55); screen.text('big', 'PAUSED', mid, L.y - 30, chrome, { scale: 2, align: 'center', outline: OUTLINE }); ['RESUME', 'SETTINGS', 'QUIT TO TITLE'].forEach((n, i) => { const on = i === pauseRow; if (on || TOUCH) screen.rect(mid - 60, L.y - 3 - (TOUCH ? 3 : 0) + i * L.row, 120, TOUCH ? 18 : 12, on ? C.panelHi : C.panel); screen.text('small', n, mid, L.y + i * L.row, on ? C.gold : C.white, { align: 'center' }); }); }
 }
@@ -346,7 +343,7 @@ function banner(cx, small, big, color, down = 0) {
   screen.text('small', small, cx, y + 3, C.white, { align: 'center' }); screen.text('big', big, cx, y + 11, color, { align: 'center', shadow: C.shadow });
 }
 function warning(cam, cx = midX()) {
-  if (edge.outside <= RULES.edgeGrace) return;
+  if (!edge.away) return;
   const on = ms % 600 < 420, y = state === 'play' && session.phase !== 'fly' ? 40 + SAFE.t : 14 + SAFE.t, lines = card > 0.5 || SW < 260 ? ['YOU ARE LEAVING', `THE ${pack.regionNoun}`] : [`YOU ARE LEAVING THE ${pack.regionNoun}`];
   const w = Math.max(...lines.map((l) => screen.width('big', l))) + 10; screen.rect(cx - (w >> 1), y, w, 3 + lines.length * 10, on ? C.red : hex('#7a1c20'));
   lines.forEach((l, n) => screen.text('big', l, cx, y + 3 + n * 10, C.white, { align: 'center', shadow: C.shadow }));

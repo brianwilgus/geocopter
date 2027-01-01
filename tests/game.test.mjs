@@ -8,7 +8,7 @@ import { steer } from '../src/flight.js';
 import { mapFrame } from '../src/projection.js';
 import { Quality, LEVELS } from '../src/quality.js';
 import { FONT, textWidth } from '../src/font.js';
-import { findGround, randomStart, patch } from '../src/ground.js';
+import { findShore, findGround, randomStart, patch, edgeAt } from '../src/ground.js';
 
 const load = (id) => { const p = JSON.parse(readFileSync(`packs/${id}.json`)); const raw = inflateRawSync(readFileSync(`packs/${id}.bin`)); return { ...p, map: raw.subarray(0, p.width * p.height), raw }; };
 const packs = JSON.parse(readFileSync('packs/index.json')).map(load), ga = packs.find((p) => p.id === 'georgia');
@@ -63,6 +63,30 @@ test('border check gives the distance and way back', () => {
   const sq = [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]]; assert.equal(borderCheck(sq, 5, 5).outside, 0); assert.deepEqual(borderCheck(sq, 14, 5), { outside: 4, x: 10, y: 5 });
 });
 const EIGHT = [...Array(8)].map((_, i) => ({ x: Math.cos((i * Math.PI) / 4), y: Math.sin((i * Math.PI) / 4) }));
+test('a flight that ends at sea lands on dry ground in the state', () => {
+  for (const p of packs) {
+    const band = rubberBand(p.outline); let n = 0;
+    for (let y = 5; y < p.height; y += 97) for (let x = 5; x < p.width; x += 97) {
+      if (!borderCheck(p.outline, x, y).outside || borderCheck([band], x, y).outside > RULES.edgeLimit) continue;
+      const g = findShore(p, x, y), q = patch(p, g.x, g.y); n++; assert.ok(!q.wet && q.inside > 0.9, `${p.id}: ${x},${y} lands at ${g.x},${g.y}`);
+    }
+    assert.ok(n > 20);
+  }
+});
+test('open water is free to cross, other states are not, and neither is the far ocean', () => {
+  for (const p of packs) {
+    const band = rubberBand(p.outline), water = new Set(p.terrain.water); let sea = 0, abroad = 0;
+    for (let y = 9; y < p.height; y += 31) for (let x = 9; x < p.width; x += 31) {
+      const e = edgeAt(p, x, y), far = borderCheck([band], x, y).outside, c = p.map[y * p.width + x];
+      const all = (f) => [-20, 0, 20].every((j) => [-20, 0, 20].every((i) => { const X = x + i, Y = y + j; return X < 0 || Y < 0 || X >= p.width || Y >= p.height || f(p.map[Y * p.width + X]); })); // well away from any shore
+      if (far > RULES.seaGrace) assert.ok(e.away, `${p.id}: no warning far out at ${x},${y}`);
+      else if (c < 128 && all((v) => v < 128 && water.has(v))) { sea++; assert.ok(!e.away, `${p.id}: warned at sea, ${x},${y}`); }
+      else if (e.outside > 30 && all((v) => v >= 128)) { abroad++; assert.ok(e.away, `${p.id}: no warning over another state at ${x},${y}`); }
+    }
+    assert.ok(sea > 5 && abroad > 20, `${p.id}: ${sea} at sea, ${abroad} abroad`);
+    for (const t of Object.values({ ...p.targets, ...p.landmarks })) assert.ok(!edgeAt(p, t.x, t.y).away, t.name);
+  }
+});
 test('the border wind never pins you: a held direction carries you as far that way as the region goes', () => {
   for (const p of packs) {
     const band = rubberBand(p.outline), pts = p.outline.flat();
