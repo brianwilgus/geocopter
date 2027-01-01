@@ -6,6 +6,7 @@ export const RULES = {
   brief: 1.6,       // seconds to read the new destination before the clock starts
   verdict: 1.9,     // seconds the found/missed banner stays up
   edgeGrace: 7,     // how far past the border before the warning
+  seaGrace: 52,     // how far out to sea before the warning, measured from the rubber band around the region
   edgeLimit: 62,    // furthest the helicopter can stray, measured from the rubber band around the region
 };
 

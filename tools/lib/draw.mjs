@@ -52,7 +52,7 @@ const TREES = {
   small: ['44', '32'],
 };
 
-export function drawMap({ W, H, frac, elev, mask, roads, rivers, blur, towns, skylines, landmarks, pivot }) {
+export function drawMap({ W, H, frac, elev, mask, home, roads, rivers, blur, towns, skylines, landmarks, pivot }) {
   const N = W * H, map = new Uint8Array(N);
   const put = (x, y, c) => { if (x >= 0 && y >= 0 && x < W && y < H) map[y * W + x] = c; };
   const sum = (o, r) => { const t = new Float32Array(N); for (const [k, w] of Object.entries(o)) { const f = frac[k]; for (let i = 0; i < N; i++) t[i] += f[i] * w / 9; } return r ? blur(t, W, H, r) : t; };
@@ -254,7 +254,7 @@ export function drawMap({ W, H, frac, elev, mask, roads, rivers, blur, towns, sk
     const w = Math.max(...rows.map((r) => r.length)), X = x - (w >> 1), Y = y - (rows.length >> 1);
     rows.forEach((r, j) => [...r].forEach((c, i) => { if (c === '.') return; const [ramp, n] = ICON_INK[c]; put(X + i, Y + j, R[ramp] + n); icon[(Y + j) * W + X + i] = 1; }));
   }
-  for (let i = 0; i < N; i++) if (!mask[i] && !sea[i] && !icon[i]) map[i] |= 128;
+  for (let i = 0; i < N; i++) if (!home[i] && !sea[i] && !icon[i]) map[i] |= 128;
 
   // ---- Overview: the whole region on one 320x200 screen
   const oh = 196, k = H / oh, ow = Math.floor(W / k), ov = new Uint8Array(ow * oh);

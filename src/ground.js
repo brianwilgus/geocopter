@@ -1,4 +1,6 @@
 // Finds places the helicopter can stand, by reading the terrain colours of the map itself.
+import { RULES, borderCheck, rubberBand } from './session.js';
+
 const kinds = new WeakMap(); // pack -> Uint8Array: 0 other land, 1 open ground, 2 water
 function kindTable(pack) {
   let t = kinds.get(pack);
@@ -15,6 +17,17 @@ export function patch(pack, x, y) {
   }
   return { wet: wet / n, open: open / n, inside: inside / n };
 }
+/** Is most of what's below another state's land? Open sea belongs to nobody, and a stray islet doesn't count. */
+function abroad(pack, x, y) {
+  let n = 0;
+  for (let j = -10; j <= 10; j += 10) for (let i = -10; i <= 10; i += 10) { const X = Math.round(x) + i, Y = Math.round(y) + j; if (X >= 0 && Y >= 0 && X < pack.width && Y < pack.height && pack.map[Y * pack.width + X] >= 128) n++; }
+  return n > 4;
+}
+/** borderCheck for a flight, plus away: over another state, or too far out to sea. Crossing open water is fine. */
+export function edgeAt(pack, x, y) {
+  const edge = borderCheck(pack.outline, x, y), band = (pack.band ??= rubberBand(pack.outline));
+  return { ...edge, away: edge.outside > RULES.edgeGrace && (abroad(pack, x, y) || borderCheck([band], x, y).outside > RULES.seaGrace) };
+}
 /** Best landing spot near a point: dry, inside the region, on open ground if it isn't much further. */
 export function findGround(pack, x, y, reach = 160) {
   let best = null, cost = Infinity;
@@ -24,6 +37,12 @@ export function findGround(pack, x, y, reach = 160) {
     const c = d + (1 - p.open) * 45 + (1 - p.inside) * 120; if (c < cost) { cost = c; best = { x: Math.round(x + i), y: Math.round(y + j) }; }
   }
   return best ?? { x, y }; // nothing dry in reach: settle where we are
+}
+/** Where a flight that ends at sea or abroad comes down: near the closest shore, looking wider while there are only islets too small to land on. */
+export function findShore(pack, x, y) {
+  const b = borderCheck(pack.outline, x, y), from = b.outside ? b : { x, y }; let at;
+  for (let reach = 160; reach <= 640; reach *= 2) { at = findGround(pack, from.x, from.y, reach); if (!patch(pack, at.x, at.y).wet) break; }
+  return at;
 }
 /** A random open spot well inside the region and away from the given places. */
 export function randomStart(pack, avoid = [], rng = Math.random) {

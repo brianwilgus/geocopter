@@ -1,5 +1,6 @@
 // Turns the downloaded datasets into the indexed pixel-art map a pack ships with.
-// Usage: node tools/build-map.mjs <pack> [--fresh]
+// Usage: node tools/build-map.mjs <pack> [--fresh] [--draft]
+// A draft needs no stories and goes to data/work/<pack>, so an unfinished map can't reach the game.
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
@@ -10,11 +11,11 @@ import { ICONS } from './lib/icons.mjs';
 import { FONT, textWidth } from '../src/font.js';
 import { mapFrame } from '../src/projection.js';
 
-const id = process.argv[2] ?? 'georgia', fresh = process.argv.includes('--fresh');
+const id = process.argv[2] ?? 'georgia', fresh = process.argv.includes('--fresh'), draft = process.argv.includes('--draft');
 const pack = (await import(`./packs/${id}.mjs`)).default;
 const marks = pack.landmarks.filter((l) => l.id).length, cities = Object.keys(pack.towns).length;
 if (marks !== cities) throw new Error(`${id} has ${cities} cities but ${marks} landmarks. Every map needs the same number of each.`);
-const stories = (await import(`./packs/${id}-guide.mjs`)).default, story = (key) => { if (!stories[key]?.[1]) throw new Error(`no story for ${key} in tools/packs/${id}-guide.mjs`); return { title: stories[key][0], story: stories[key][1] }; };
+const stories = draft ? {} : (await import(`./packs/${id}-guide.mjs`)).default, story = (key) => { if (draft) return { title: '', story: '' }; if (!stories[key]?.[1]) throw new Error(`no story for ${key} in tools/packs/${id}-guide.mjs`); return { title: stories[key][0], story: stories[key][1] }; };
 const raw = join('data', 'raw', id), work = join('data', 'work', id);
 mkdirSync(work, { recursive: true });
 const t0 = Date.now(), log = (m) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s  ${m}`);
@@ -86,6 +87,11 @@ log('land cover and elevation ready');
 
 // ---- Vectors ---------------------------------------------------------------
 const region = state.map((r) => r.map(toPx)), mask = fillMask(region, W, H);
+// The outlines leave out the smallest islands. Each one belongs to whichever state is nearest.
+const others = fillMask(readShapes(join(raw, 'cb_2023_us_state_500k'), (p) => p.STATEFP !== pack.fips).flatMap((s) => s.parts).map((r) => r.map(toPx)).filter((r) => r.some(([x, y]) => x > -50 && y > -50 && x < W + 50 && y < H + 50)), W, H);
+const nearest = Uint8Array.from(mask, (m, i) => (m ? 1 : others[i] ? 2 : 0)), spread = []; for (let i = 0; i < N; i++) if (nearest[i]) spread.push(i);
+for (let h = 0; h < spread.length; h++) { const i = spread[h], x = i % W; for (const j of [x ? i - 1 : -1, x < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < N && !nearest[j]) { nearest[j] = nearest[i]; spread.push(j); } }
+const home = nearest.map((v) => (v === 1 ? 1 : 0));
 const b = pack.bounds, near = (part) => part.some(([lo, la]) => lo > b.west && lo < b.east && la > b.south && la < b.north);
 const roadKind = (p) => (p.RTTYP === 'I' ? 'I' : p.RTTYP === 'U' ? 'U' : p.MTFCC === 'S1100' ? 'P' : 'S');
 const roads = [
@@ -100,7 +106,7 @@ log(`${roads.length} road lines, ${rivers.length} river lines`);
 // ---- Stage 2: draw -----------------------------------------------------------
 const towns = Object.entries(pack.towns).map(([key, [name, lon, lat, size]]) => { const [x, y] = toPx([lon, lat]); return { id: key, name, x: Math.round(x), y: Math.round(y), size }; });
 const art = drawMap({
-  W, H, frac, elev, mask, roads, rivers, blur, towns,
+  W, H, frac, elev, mask, home, roads, rivers, blur, towns,
   skylines: [...towns, ...pack.scenery.map(([lon, lat, size]) => { const [x, y] = toPx([lon, lat]); return { x: Math.round(x), y: Math.round(y), size }; })],
   landmarks: pack.landmarks.map((l) => ({ kind: l.kind, p: toPx(l.at).map(Math.round) })),
   pivot: (x, y) => { const [lon, lat] = toLL(x, y); return pack.pivotFields(lon, lat); },
@@ -177,7 +183,7 @@ const lanes = roads.filter((r) => r.kind === 'I').map((r) => simplify(r.pts, 0.6
 const sets = [];
 for (const s of pack.sets) sets.push({ id: s.id, name: s.name, blurb: s.blurb, time: s.time, passenger: s.passenger, targets: [...(sets.find((q) => q.id === s.extends)?.targets ?? []), ...s.cities] });
 const [sx, sy] = toPx(pack.start).map(Math.round);
-const out = 'packs';
+const out = draft ? work : 'packs';
 writeFileSync(join(out, `${id}.json`), JSON.stringify({
   id, name: pack.name, regionNoun: pack.regionNoun, width: W, height: H, start: { x: sx, y: sy }, metersPerPixel: mpp,
   projection: pack.projection, originX: ox, originY: oy, landmarks: Object.fromEntries(Object.entries(sights).map(([key, l]) => [key, { ...l, ...story(key) }])), grid: { step: GRID_STEP, lines: grid2 },
