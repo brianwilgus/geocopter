@@ -1,1 +1,1 @@
-{ "version": "0.0.1", "configurations": [{ "name": "game", "runtimeExecutable": "node", "runtimeArgs": ["tools/serve.mjs", "8123"], "port": 8123 }] }
+{ "version": "0.0.1", "configurations": [{ "name": "game", "runtimeExecutable": "node", "runtimeArgs": ["tools/serve.mjs", "8123"], "port": 8123 }, { "name": "drafts", "runtimeExecutable": "node", "runtimeArgs": ["tools/serve.mjs", "8124", "--drafts"], "port": 8124 }] }

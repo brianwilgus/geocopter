@@ -1,6 +1,6 @@
 // Rules of Passenger Mode: collect someone, take them where they ask, repeat until the clock wins.
 import { RULES } from './session.js';
-import { findGround } from './ground.js';
+import { findStop } from './ground.js';
 
 export const FARES = {
   minTrip: 130,     // map pixels; no trivially short hops
@@ -33,7 +33,7 @@ export class PassengerSession {
   choose(from) {
     const recent = new Set(this.items.slice(-FARES.memory).map((i) => i.id)), far = this.pool.filter((p) => Math.hypot(p.x - from.x, p.y - from.y) >= FARES.minTrip);
     const fresh = far.filter((p) => !recent.has(p.id)), from2 = fresh.length ? fresh : far, p = from2[Math.floor(this.rng() * from2.length)];
-    return { ...p, stand: findGround(this.pack, p.x, p.y, 22), status: 'open', job: this.items.length % 2 ? 'dropoff' : 'pickup' };
+    return { ...p, stand: findStop(this.pack, p.x, p.y), status: 'open', job: this.items.length % 2 ? 'dropoff' : 'pickup' };
   }
   /** Starts the clock on a trip. `stop` defaults to a fresh choice. */
   begin(pos, stop = this.choose(pos)) {

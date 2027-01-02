@@ -1,6 +1,6 @@
 // Turns the downloaded datasets into the indexed pixel-art map a pack ships with.
 // Usage: node tools/build-map.mjs <pack> [--fresh] [--draft]
-// A draft needs no stories and goes to data/work/<pack>, so an unfinished map can't reach the game.
+// A draft can be missing some or all of its stories, and goes to data/work/<pack>, so an unfinished map can't reach the game.
 import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
@@ -15,7 +15,7 @@ const id = process.argv[2] ?? 'georgia', fresh = process.argv.includes('--fresh'
 const pack = (await import(`./packs/${id}.mjs`)).default;
 const marks = pack.landmarks.filter((l) => l.id).length, cities = Object.keys(pack.towns).length;
 if (marks !== cities) throw new Error(`${id} has ${cities} cities but ${marks} landmarks. Every map needs the same number of each.`);
-const stories = draft ? {} : (await import(`./packs/${id}-guide.mjs`)).default, story = (key) => { if (draft) return { title: '', story: '' }; if (!stories[key]?.[1]) throw new Error(`no story for ${key} in tools/packs/${id}-guide.mjs`); return { title: stories[key][0], story: stories[key][1] }; };
+const guide = join('tools/packs', `${id}-guide.mjs`), stories = draft && !existsSync(guide) ? {} : (await import(`./packs/${id}-guide.mjs`)).default, story = (key) => { if (draft && !stories[key]?.[1]) return { story: 'This story is still to be written.' }; if (!stories[key]?.[1]) throw new Error(`no story for ${key} in tools/packs/${id}-guide.mjs`); return { title: stories[key][0], story: stories[key][1] }; };
 const raw = join('data', 'raw', id), work = join('data', 'work', id);
 mkdirSync(work, { recursive: true });
 const t0 = Date.now(), log = (m) => console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s  ${m}`);
@@ -103,12 +103,31 @@ const rivers = readdirSync(join(raw, 'rivers')).flatMap((f) => JSON.parse(readFi
     .map((c) => ({ name: f.properties.GNIS_NAME, order: Math.max(f.properties.StreamOrde, pack.rivers.includes(f.properties.GNIS_NAME) ? 5 : 0), pts: c.map(toPx) })));
 log(`${roads.length} road lines, ${rivers.length} river lines`);
 
+// Extra shapes such as reefs, as the share of each pixel they cover, 0 to 9.
+const covers = {}, pieces = new Map();
+for (const { name } of pack.shapes ?? []) for (const f of readdirSync(join(raw, name))) for (const { geometry: g, properties } of JSON.parse(readFileSync(join(raw, name, f))).features) {
+  const kind = pack.look.covers[Object.values(properties)[0]]; if (!kind || !g) continue;
+  if (!pieces.has(kind)) pieces.set(kind, []); pieces.get(kind).push((g.type === 'Polygon' ? [g.coordinates] : g.coordinates).flat().map((r) => r.map((p) => toPx(p).map((v) => v * 3))));
+}
+for (const [kind, shapes] of pieces) {
+  const out = covers[kind] = new Uint8Array(N), seen = new Set(); // a pixel's nine parts each count once, even where shapes overlap
+  for (const rings of shapes) {
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const r of rings) for (const [x, y] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const X = Math.floor(x0), Y = Math.floor(y0), w = Math.ceil(x1) - X + 1, h = Math.ceil(y1) - Y + 1, m = fillMask(rings.map((r) => r.map(([x, y]) => [x - X, y - Y])), w, h); let any = false;
+    const mark = (x, y) => { const key = y * W * 3 + x; if (x < 0 || y < 0 || x >= W * 3 || y >= H * 3 || seen.has(key)) return; seen.add(key); out[Math.floor(y / 3) * W + Math.floor(x / 3)]++; };
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (m[j * w + i]) { any = true; mark(X + i, Y + j); }
+    if (!any) mark(Math.round((x0 + x1) / 2), Math.round((y0 + y1) / 2)); // too small to cover a part, but still there
+  }
+}
+if (pieces.size) log(`covers: ${Object.entries(covers).map(([k, c]) => `${k} ${c.filter((v) => v > 4).length}`).join(', ')}`);
+
 // ---- Stage 2: draw -----------------------------------------------------------
 const towns = Object.entries(pack.towns).map(([key, [name, lon, lat, size]]) => { const [x, y] = toPx([lon, lat]); return { id: key, name, x: Math.round(x), y: Math.round(y), size }; });
 const art = drawMap({
   W, H, frac, elev, mask, home, roads, rivers, blur, towns,
   skylines: [...towns, ...pack.scenery.map(([lon, lat, size]) => { const [x, y] = toPx([lon, lat]); return { x: Math.round(x), y: Math.round(y), size }; })],
   landmarks: pack.landmarks.map((l) => ({ kind: l.kind, p: toPx(l.at).map(Math.round) })),
+  look: pack.look, covers, solid: Uint8Array.from(mask, (m, i) => (m || others[i] ? 1 : 0)), toLL, toPx,
   pivot: (x, y) => { const [lon, lat] = toLL(x, y); return pack.pivotFields(lon, lat); },
 });
 log('map drawn');
@@ -130,6 +149,7 @@ const group = (list, key) => { const m = new Map(); for (const l of list) { cons
 const sights = Object.fromEntries(pack.landmarks.filter((l) => l.id).map((l) => { if (!ICONS[l.kind]) throw new Error(`no icon for ${l.kind}`); const [x, y] = toPx(l.at).map(Math.round); return [l.id, { name: l.name, x, y, r: 18, lon: l.at[0], lat: l.at[1] }]; }));
 const townPts = [...towns, ...Object.values(sights)].map((t) => [t.x, t.y]), shields = [], water = [];
 for (const [text, lon, lat] of pack.waterLabels) { const [x, y] = toPx([lon, lat]); water.push({ text, x: Math.round(x), y: Math.round(y) }); }
+for (const [, lon, lat, text] of pack.look?.sights ?? []) if (text) { const [x, y] = toPx([lon, lat]); water.push({ text, x: Math.round(x), y: Math.round(y) + 11 }); }
 const fixed = water.map((w) => [w.x, w.y]);
 
 // Where each place's name goes: just below it, or the nearest spot that is clear of other names and icons.
@@ -187,7 +207,7 @@ const out = draft ? work : 'packs';
 writeFileSync(join(out, `${id}.json`), JSON.stringify({
   id, name: pack.name, regionNoun: pack.regionNoun, width: W, height: H, start: { x: sx, y: sy }, metersPerPixel: mpp,
   projection: pack.projection, originX: ox, originY: oy, landmarks: Object.fromEntries(Object.entries(sights).map(([key, l]) => [key, { ...l, ...story(key) }])), grid: { step: GRID_STEP, lines: grid2 },
-  palette: art.palette, cycles: art.cycles, terrain: art.terrain, overview: art.overviewInfo,
+  neon: pack.look?.neon, shallows: art.shallows, palette: art.palette, cycles: art.cycles, terrain: art.terrain, overview: art.overviewInfo,
   targets: Object.fromEntries(towns.map((t) => [t.id, { name: t.name, x: t.x, y: t.y, r: 14 + t.size * 1.6, tag: t.tag, lon: pack.towns[t.id][1], lat: pack.towns[t.id][2], ...story(t.id) }])),
   sets, shields, water, outline, lanes,
 }));

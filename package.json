@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "start": "node tools/serve.mjs",
+    "drafts": "node tools/serve.mjs 8124 --drafts",
     "fetch": "node tools/fetch-data.mjs georgia",
     "map": "node tools/build-map.mjs georgia",
     "guide": "node tools/build-guide.mjs",

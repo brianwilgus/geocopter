@@ -81,7 +81,7 @@ These parts of the project still assume that Georgia is the only map.
 - [ ] **State picker:** the title screen gets only a plain MAP row, and the game always opens on the first map. It needs a proper picker that remembers the last state played
 - [ ] **Picture guide:** `tools/build-guide.mjs` only knows Georgia and writes straight into the README. Each state needs its own page
 - [ ] **Tests:** the map checks run on every map, but the tests that play whole games only use Georgia
-- [ ] **Land colors:** all maps share one palette, which uses 121 of its 128 colors. Keep a shared core, and let each map choose the rest. The city lights find buildings and roads by their place in the palette, so those must not move
+- [x] **Land colors:** a map's `look` can recolor the shared palette and swap in its own colors, up to 128 in all. The city lights find buildings and roads by their place in the palette, so those must not move. Florida uses all 128
 - [ ] **Swapping maps:** the game downloads one map at a time, but holds on to one old map after a swap. Let go of it before loading the next, because big states use much more memory
 - [ ] **Failed downloads:** if a map can't be downloaded during a swap, the game stays on the loading screen. It should go back to the last map and say what happened
 - [ ] **Offline file:** `dist/geo-copter.html` packs in every map, and each one the size of Georgia adds about 2 MB. Decide whether to make one file per state

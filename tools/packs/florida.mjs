@@ -42,7 +42,7 @@ export default {
   // Skylines that are part of the scenery but never a destination.
   scenery: [
     [-80.1918, 25.7600, 4], [-80.1230, 25.9400, 3], [-80.1200, 26.0100, 2], [-80.0870, 26.3560, 2],
-    [-82.8000, 27.9660, 2], [-87.1400, 30.3330, 2], [-86.4950, 30.3900, 2], [-85.8000, 30.1800, 2],
+    [-82.8000, 27.9660, 2], [-87.1400, 30.3330, 2], [-85.8000, 30.1800, 2],
   ],
   // Every map has as many landmarks as towns (the build checks). Entries without an id are only scenery.
   landmarks: [
@@ -55,6 +55,7 @@ export default {
     { id: 'fallingwaters', name: 'FALLING WATERS', kind: 'falls', at: [-85.5288, 30.7309] },
     { id: 'brittonhill', name: 'BRITTON HILL', kind: 'hill', at: [-86.2819, 30.9885] },
     { id: 'sanibel', name: 'SANIBEL ISLAND', kind: 'shell', at: [-82.0800, 26.4430] },
+    { id: 'destin', name: 'DESTIN BEACH', kind: 'umbrella', at: [-86.4700, 30.3860] },
     { id: 'cedarkey', name: 'CEDAR KEY', kind: 'pelican', at: [-83.0351, 29.1386] },
     { id: 'treasure', name: 'TREASURE COAST', kind: 'chest', at: [-80.4339, 27.8339] },
     { id: 'abyss', name: 'CHRIST OF THE ABYSS', kind: 'reef', at: [-80.2970, 25.1239] },
@@ -73,8 +74,14 @@ export default {
     { id: 'coralcastle', name: 'CORAL CASTLE', kind: 'moonstone', at: [-80.4443, 25.5004] },
     { id: 'skunkape', name: 'SKUNK APE HQ', kind: 'skunkape', at: [-81.2760, 25.8920] },
     { id: 'cassadaga', name: 'CASSADAGA', kind: 'crystalball', at: [-81.2357, 28.9667] },
-    { id: 'spaceshiphouse', name: 'SPACESHIP HOUSE', kind: 'futuro', at: [-87.1000, 30.3370] },
     { id: 'solomon', name: "SOLOMON'S CASTLE", kind: 'tincastle', at: [-81.9773, 27.3732] },
+  ],
+
+  // Sea life maps from the Florida Fish and Wildlife Conservation Commission.
+  shapes: [
+    { name: 'reef', url: 'https://gis.myfwc.com/hosting/rest/services/Projects_FWC/UnifiedReefMapProject_v2_2/MapServer/7', fields: 'FIRST_ClassLv1',
+      where: "FIRST_ClassLv1 NOT LIKE 'Unconsolidated%' AND FIRST_ClassLv1 NOT LIKE 'Dredged%' AND FIRST_ClassLv1 NOT LIKE 'Artificial%'" },
+    { name: 'mangrove', url: 'https://gis.myfwc.com/hosting/rest/services/Open_Data/Mangroves/MapServer/19', fields: 'DESCRIPT', where: '1=1' },
   ],
 
   // Named water to label. Rivers match the start of the USGS name.
@@ -84,11 +91,43 @@ export default {
   waterLabels: [
     ['LAKE OKEECHOBEE', -80.830, 26.960], ['LAKE GEORGE', -81.600, 29.290], ['TAMPA BAY', -82.560, 27.700], ['CHARLOTTE HARBOR', -82.110, 26.780],
     ['FLORIDA BAY', -80.780, 25.020], ['APALACHEE BAY', -84.150, 29.960], ['LAKE SEMINOLE', -84.830, 30.760],
-    ['THE GULF', -83.700, 28.400], ['THE GULF', -83.100, 26.600], ['THE GULF', -86.300, 29.900], ['THE GULF', -85.000, 29.100],
+    ['FLORIDA MIDDLE GROUNDS', -84.210, 28.330], ['DE SOTO CANYON', -87.000, 29.130],
+    ['THE GULF', -83.450, 28.500], ['THE GULF', -83.100, 26.600], ['THE GULF', -86.300, 29.900], ['THE GULF', -85.000, 29.100],
     ['ATLANTIC OCEAN', -80.300, 29.500], ['ATLANTIC OCEAN', -79.850, 27.400], ['ATLANTIC OCEAN', -80.950, 30.500], ['STRAITS OF FLORIDA', -80.600, 24.500],
   ],
 
   pivotFields: (lon, lat) => lat > 29,
+
+  // The coastal look. Ramps replace colours by name; stands gives new names to ramps this state never uses.
+  look: {
+    ramps: {
+      decid: ['16382a', '1e4e30', '2c6a38', '3f8a42', '5aa84c', '7cc45c', 'a8dc74'],
+      marsh: ['5c7a38', '7c9840', 'a2b450', 'ccd078'],
+      roofR: ['c4566a', 'f48c8c'], roofB: ['3f9c98', '8ce0cc'], roofS: ['7c78bc', 'b8b0e8'], roofW: ['ccb890', 'fff0d0'],
+      brick: ['b0567c', 'e488a4', 'fcc4c8'], sand: ['d8be88', 'f4e2b0', 'fffae4'],
+    },
+    stands: { reef: ['wheat', ['8c5474', 'd8745c', 'f0b868']], mangrove: ['cotton', ['18443a', '2a6844', '4c9050']] },
+    extra: { shoal: ['bcf4dc', '88e4d4', '54d0cc', '30b4c4', '2296b8', '1c78a6', '1a5c90'] },
+    neon: ['ff4fa8', '38f0e0', 'ffc058', 'fff0c0'],
+    fresh: [[-81.2, -80.5, 26.6, 27.3], [-82.1, -81.42, 28.0, 30.36]], // Lake Okeechobee and the St. Johns
+    salty: [[-80.2, -80.1, 25.76, 25.99]], // the bay behind Miami Beach, cut off by its causeways
+    // What the sea life maps call things, and what we draw for each
+    covers: {
+      'Aggregate Reef': 'coral', 'Individual or Aggregated Patch Reef': 'coral', Ridge: 'coral', 'Reef Rubble': 'rock', Pavement: 'rock', 'Scattered Coral/Rock in Unconsolidated Sediment': 'rock',
+      'Seagrass (Continuous)': 'grass', 'Seagrass (Discontinuous)': 'patchy', Mangrove: 'mangrove', 'Mangrove Swamp': 'mangrove',
+    },
+    glades: [-81.45, -80.22, 25.1, 26.95], charted: [[-83.3, -80.9, 24.2, 25.1], [-80.9, -79.9, 24.2, 27.3]], // where the reef map shows the real seagrass
+    groves: [26.6, 28.8],
+    // Milestones far from land. The buoys are real NOAA weather buoys, and the whales are where NOAA says they live.
+    sights: [
+      ['buoy', -83.475, 25.171, 'BUOY 42026'], ['buoy', -85.616, 25.925, 'BUOY 42003'], ['buoy', -83.654, 25.704, 'BUOY 42097'], ['buoy', -83.086, 26.010, 'BUOY 42023'], ['buoy', -83.741, 27.505, 'BUOY 42022'], ['buoy', -84.275, 27.352, 'BUOY 42099'], ['buoy', -84.505, 28.500, 'BUOY 42036'],
+      ['buoy', -86.024, 28.768, 'BUOY 42039'], ['buoy', -85.305, 29.045, 'BUOY 42027'], ['buoy', -86.227, 29.745, 'BUOY 42028'], ['buoy', -87.547, 30.061, 'BUOY 42012'], ['buoy', -80.185, 28.508, 'BUOY 41009'], ['buoy', -81.968, 24.407, 'BUOY 42095'],
+      ['whale', -86.35, 29.05], ['whale', -87.05, 29.42], ['rightwhales', -81.24, 30.28], ['rightwhales', -81.08, 29.72], ['barge', -80.40, 28.33],
+      ['middlegrounds', -84.208, 28.458],
+    ],
+    harbors: [['ship', -80.168, 25.772], ['ship', -80.117, 26.088], ['ship', -80.625, 28.408], ['ship', -82.440, 27.915], ['ship', -81.48, 30.392],
+      ['marina', -80.17, 25.73], ['marina', -81.805, 24.578], ['marina', -86.50, 30.392], ['marina', -82.55, 27.33], ['marina', -82.80, 27.98], ['marina', -87.21, 30.405], ['marina', -85.74, 30.15], ['marina', -81.80, 26.13], ['marina', -80.05, 26.76], ['marina', -82.02, 26.48], ['marina', -82.63, 27.77]],
+  },
 
   sets: [
     { id: 'easy', name: 'EASY', blurb: '10 MAJOR CITIES', time: { base: 9, factor: 3.0 }, passenger: { spare: 7, extra: 1.6, fade: 0.93 },
