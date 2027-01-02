@@ -405,8 +405,8 @@ export function drawMap({ W, H, frac, elev, mask, home, roads, rivers, blur, tow
   }
   for (let i = 0; i < N; i++) if (!home[i] && !sea[i] && !icon[i]) map[i] |= 128;
 
-  // ---- Overview: the whole region on one 320x200 screen
-  const oh = 196, k = H / oh, ow = Math.floor(W / k), ov = new Uint8Array(ow * oh);
+  // ---- Overview: the whole region, small enough for the 176 by 196 frame on the results screen
+  const k = Math.max(W / 176, H / 196), ow = Math.floor(W / k + 1e-9), oh = Math.floor(H / k + 1e-9), ov = new Uint8Array(ow * oh);
   for (let y = 0; y < oh; y++) for (let x = 0; x < ow; x++) {
     let wtr = 0, seaN = 0, inn = 0, town = 0, sh = 0, n = 0; const cnt = new Float32Array(names.length);
     for (let j = Math.floor(y * k); j < (y + 1) * k && j < H; j++) for (let i = Math.floor(x * k); i < (x + 1) * k && i < W; i++) { const p = j * W + i; n++; wtr += isWater[p]; seaN += sea[p]; inn += mask[p]; town += isTown[p]; sh += shade[p]; cnt[plain[p]]++; }

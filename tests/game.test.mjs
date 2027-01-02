@@ -38,7 +38,7 @@ test('every city is reachable in time at full speed from anywhere in the region'
 });
 for (const p of packs) {
   test(`${p.id}: sets, targets and text are valid`, () => {
-    assert.equal(p.raw.length, p.width * p.height + p.overview.w * p.overview.h); assert.ok(p.palette.length <= 128);
+    assert.equal(p.raw.length, p.width * p.height + p.overview.w * p.overview.h); assert.ok(p.palette.length <= 128); assert.ok(p.overview.w <= 176 && p.overview.h <= 196, 'the small map fits its frame'); for (const t of Object.values(p.targets)) assert.ok(textWidth(FONT.small, t.name) <= 61, `${t.name} is too long for the list of results`);
     for (const s of p.sets) { assert.equal(new Set(s.targets).size, s.targets.length); for (const t of s.targets) assert.ok(p.targets[t], t); }
     for (const x of [...Object.values(p.targets).map((t) => t.name), ...p.water.map((w) => w.text)]) for (const c of x) assert.ok(c === ' ' || FONT.small.glyphs[c], `${x}: ${c}`);
     for (const t of Object.values(p.targets)) for (const c of t.name) assert.ok(c === ' ' || FONT.big.glyphs[c], t.name);

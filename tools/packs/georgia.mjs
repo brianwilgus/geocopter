@@ -10,6 +10,9 @@ export default {
   bounds: { west: -87, south: 29.8, east: -80, north: 35.6 },
   start: [-83.45, 32.95],
 
+  // The first lines of the state's picture guide.
+  about: 'Peaches, pines and blue mountains, with a wide sleepy swamp at one end and a giant mechanical chicken at the other. Georgia is where Geo Copter first took off.',
+
   // The postcard in the state picker. Each letter of the name is a window onto one place; the scene is drawn in src/postcards.js.
   card: {
     scene: 'hills', sky: ['#3c3a78', '#8a4a8c', '#e0687a', '#ff9a5c', '#ffd08a'], ink: '#7c2434',

@@ -1843,7 +1843,7 @@ function resultsLayout(n) {
     return { mx: (SW - 180) >> 1, my: SAFE.t, hx: SW >> 1, hy: SAFE.t + 200, top, cols, rows, rh: Math.min(10, Math.floor(room / rows)), gap, lx: cols === 1 ? (SW >> 1) - 32 : (SW - cols * gap + 6) >> 1, spots: [0, 1, 2, 3].map((i) => [(SW >> 1) + (i % 2 ? 1 : -105), by + (i >> 1) * bh, 104, bh - 2]) };
   }
   const cols = n > 16 ? 2 : 1, rows = Math.ceil(n / cols), wide = TOUCH && SW - SAFE.l - SAFE.r >= 426, ox = SAFE.l + ((SW - SAFE.l - SAFE.r - (wide ? 426 : 320)) >> 1), oy = Math.max(0, (SH - SAFE.b - 200) >> 1);
-  return { mx: ox, my: oy, hx: ox + 250, hy: oy, top: oy + 48, cols, rows, rh: Math.min(10, Math.floor((wide ? 148 : 108) / rows)), gap: 68, lx: ox + (cols === 1 ? 206 : 184), spots: [0, 1, 2, 3].map((i) => (wide ? [ox + 324, oy + 52 + i * 26, 100, 24] : [ox + 184, oy + 159 + i * 10, 132, 9])) };
+  return { mx: ox, my: oy, hx: ox + 250, hy: oy, top: oy + 48, cols, rows, rh: Math.min(10, Math.floor((wide ? 148 : 108) / rows)), gap: 69, lx: ox + (cols === 1 ? 206 : 181), spots: [0, 1, 2, 3].map((i) => (wide ? [ox + 324, oy + 52 + i * 26, 100, 24] : [ox + 184, oy + 159 + i * 10, 132, 9])) };
 }
 
 function update(dt) {
@@ -2137,8 +2137,10 @@ function results() {
   if (resFor !== session) { resFor = session; const last = new Map(); for (const i of session.items) { last.delete(i.id); last.set(i.id, i); } resItems = session.kind === 'passenger' ? [...last.values()].slice(-12) : session.items; }
   return resItems;
 }
+/** Where the small map sits in its 180 by 200 frame. The map build keeps every state inside 176 by 196. */
+const overviewAt = () => [(180 - pack.overview.w) >> 1, (200 - pack.overview.h) >> 1];
 function overviewLabels() { // tries many placement orders and keeps the one with the fewest collisions
-  const k = pack.overview.scale, items = results().map((t) => ({ t, x: Math.round(t.x / k) + 2, y: Math.round(t.y / k) + 2, w: screen.width('small', t.name) }));
+  const k = pack.overview.scale, [ox, oy] = overviewAt(), items = results().map((t) => ({ t, x: Math.round(t.x / k) + ox, y: Math.round(t.y / k) + oy, w: screen.width('small', t.name) }));
   const dots = items.map((i) => [i.x - 3, i.y - 3, i.x + 4, i.y + 4]), touch = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
   let best, bad = Infinity;
   for (let n = 0; n < 300 && bad > 0; n++) {
@@ -2147,7 +2149,7 @@ function overviewLabels() { // tries many placement orders and keeps the one wit
       const { w } = i, m = -(w >> 1), spots = [[4, -2], [-w - 4, -2], [m, -9], [m, 5], [4, -7], [4, 3], [-w - 3, -7], [-w - 3, 3], [-6, -9], [-6, 5], [6 - w, -9], [6 - w, 5], [m, -15], [m, 11], [-6, -15], [-6, 11], [6 - w, -15], [6 - w, 11]];
       const ok = spots.map(([dx, dy]) => [i.x + dx - 1, i.y + dy - 1, i.x + dx + w + 1, i.y + dy + 6]).filter((b) => b[0] > 2 && b[2] < 178 && b[1] > 2 && b[3] < 198);
       const free = ok.find((b) => !placed.some((p) => touch(b, p.b)) && !dots.some((d, q) => items[q] !== i && touch(b, d)));
-      if (!free) miss++; placed.push({ ...i, b: free ?? ok[0] });
+      if (!free) miss++; placed.push({ ...i, b: free ?? ok[0] ?? [3, 3, w + 5, 10] });
     }
     if (miss < bad) { bad = miss; best = placed; }
   }
@@ -2157,7 +2159,7 @@ let ovFor, ovItems;
 function drawResults() {
   const list = results(), n = list.length, L = resultsLayout(n);
   world.palette(ms, 0); screen.fill(C.ink); screen.panel(L.mx, L.my, 180, 200, C.panel, C.panelHi, C.panelLo);
-  const { w, h } = pack.overview; for (let y = 0; y < h; y++) for (let x = 0; x < Math.min(w, 176); x++) screen.dot(L.mx + x + 2, L.my + y + 2, world.pal[pack.overviewMap[y * w + x]]);
+  const { w, h } = pack.overview, [ox, oy] = overviewAt(); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) screen.dot(L.mx + x + ox, L.my + y + oy, world.pal[pack.overviewMap[y * w + x]]);
   if (ovFor !== session) { ovFor = session; ovItems = overviewLabels(); }
   for (const { t, x, y } of ovItems) { const ok = t.status === 'found', X = L.mx + x, Y = L.my + y; screen.rect(X - 2, Y - 2, 5, 5, OUTLINE); screen.rect(X - 1, Y - 1, 3, 3, ok ? C.green : C.red); }
   for (const { t, lx, ly } of ovItems) screen.text('small', t.name, L.mx + lx, L.my + ly, t.status === 'found' ? C.white : hex('#ffa898'), { outline: OUTLINE });
