@@ -163,7 +163,7 @@ const buttonAt = (p) => (TOUCH && p && p.x < SAFE.l + BUTTON + 6 ? [0, 1].findIn
 function titleLayout() {
   const n = titleRows().length;
   if (TALL) { const row = 21, w = Math.min(SW - 16, 200), h = 28 + n * row, y = SH - SAFE.b - 28 - h; return { x: (SW - w) >> 1, w, y, h, row, freeX: SW >> 1, freeY: (100 + SAFE.t + y) >> 1, head: 98 + SAFE.t, demoY: y - 10 }; }
-  const x = 6 + SAFE.l, w = 158, bottom = SH - SAFE.b, wide = TOUCH && SW - SAFE.l - SAFE.r >= 420, row = TOUCH ? Math.min(22, Math.floor((bottom - (wide ? 64 : 122)) / n)) : 15, h = 28 + n * row, y = wide ? Math.max(6 + SAFE.t, (bottom - 24 - h) >> 1) : TOUCH ? 66 + Math.max(0, (bottom - 94 - h) >> 1) : 172 - h;
+  const x = 6 + SAFE.l, w = 158, bottom = SH - SAFE.b, wide = TOUCH && SW - SAFE.l - SAFE.r >= 420, row = TOUCH ? Math.min(22, Math.floor((bottom - (wide ? 64 : 122)) / n)) : Math.min(15, Math.floor(90 / n)), h = 28 + n * row, y = wide ? Math.max(6 + SAFE.t, (bottom - 24 - h) >> 1) : TOUCH ? 66 + Math.max(0, (bottom - 94 - h) >> 1) : 172 - h;
   return { x, w, y, h, row, freeX: (x + w + SW - SAFE.r) >> 1, freeY: (bottom + 44) >> 1, head: 64, demoY: bottom - 34, wide };
 }
 const pauseLayout = () => { const row = TOUCH ? 21 : 14; return { row, y: Math.round(VIEW_H * (TALL ? 0.62 : 0.47)) - (TOUCH ? 8 : 0) }; };
@@ -453,7 +453,7 @@ function drawTitle() {
   screen.text('big', pack.name, L.wide ? L.freeX : mid, TALL ? top + 82 : 47, C.white, { align: 'center', outline: OUTLINE });
   const rows = titleRows();
   rows.forEach((r, i) => {
-    const y = L.y + 8 + i * L.row, on = i === menu; if (on) screen.shadeRect(L.x + 3, y - 4, L.w - 6, 14, C.orange, 0.55);
+    const y = L.y + 8 + i * L.row, on = i === menu; if (on) screen.shadeRect(L.x + 3, y - 4, L.w - 6, Math.min(14, L.row), C.orange, 0.55);
     screen.text('big', r.name, L.x + 8, y, on ? C.gold : C.pale, { shadow: C.shadow }); if (r.value) screen.text('small', on || TOUCH ? `< ${r.value} >` : r.value, L.x + L.w - 7, y + 1, on ? C.white : TOUCH ? C.pale : C.dim, { align: 'right' });
     else if (r.tag) screen.text('small', r.tag, L.x + L.w - 7, y + 1, ms % 900 < 600 ? C.gold : C.pale, { align: 'right' });
   });

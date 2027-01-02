@@ -8,7 +8,8 @@ import { steer } from '../src/flight.js';
 import { mapFrame } from '../src/projection.js';
 import { Quality, LEVELS } from '../src/quality.js';
 import { FONT, textWidth } from '../src/font.js';
-import { findShore, findGround, randomStart, patch, edgeAt } from '../src/ground.js';
+import { World } from '../src/world.js';
+import { findShore, findStop, dry, findGround, randomStart, patch, edgeAt } from '../src/ground.js';
 
 const load = (id) => { const p = JSON.parse(readFileSync(`packs/${id}.json`)); const raw = inflateRawSync(readFileSync(`packs/${id}.bin`)); return { ...p, map: raw.subarray(0, p.width * p.height), raw }; };
 const packs = JSON.parse(readFileSync('packs/index.json')).map(load), ga = packs.find((p) => p.id === 'georgia');
@@ -68,9 +69,20 @@ test('a flight that ends at sea lands on dry ground in the state', () => {
     const band = rubberBand(p.outline); let n = 0;
     for (let y = 5; y < p.height; y += 97) for (let x = 5; x < p.width; x += 97) {
       if (!borderCheck(p.outline, x, y).outside || borderCheck([band], x, y).outside > RULES.edgeLimit) continue;
-      const g = findShore(p, x, y), q = patch(p, g.x, g.y); n++; assert.ok(!q.wet && q.inside > 0.9, `${p.id}: ${x},${y} lands at ${g.x},${g.y}`);
+      const g = findShore(p, x, y); n++; assert.ok(dry(p, g.x, g.y) && patch(p, g.x, g.y).inside > 0.5 && p.map[g.y * p.width + g.x] < 128, `${p.id}: ${x},${y} lands at ${g.x},${g.y}`);
     }
     assert.ok(n > 20);
+  }
+});
+test('every place has a dry stop for passengers close by', () => {
+  for (const p of packs) for (const t of Object.values({ ...p.targets, ...p.landmarks })) { const g = findStop(p, t.x, t.y); assert.ok(dry(p, g.x, g.y) && Math.hypot(g.x - t.x, g.y - t.y) <= 60, `${p.id}: ${t.name}`); }
+});
+test('highways are busy in the big cities, quiet in the country, and nearly empty late at night', () => {
+  for (const p of packs) {
+    const w = new World(p), big = Object.values(p.targets).filter((t) => t.r >= 18), town = [], country = [];
+    for (const l of w.lanes) for (const [x, y] of l.p) { if (x < 0 || y < 0 || x >= p.width || y >= p.height) continue; const d = Math.min(...big.map((t) => Math.hypot(t.x - x, t.y - y))); if (d < 20) town.push([x, y]); else if (d > 110) country.push([x, y]); }
+    const mean = (list, light) => { w.light = light; return list.reduce((s, [x, y]) => s + w.busy(x, y), 0) / list.length; }, late = { glow: 1.35 };
+    assert.ok(mean(town) > 0.6 && mean(town, late) > 0.45, `${p.id}: town ${mean(town)}`); assert.ok(mean(country) < 0.4, `${p.id}: country ${mean(country)}`); assert.ok(mean(country, late) < mean(country) * 0.6, `${p.id}: country at night ${mean(country, late)}`);
   }
 });
 test('open water is free to cross, other states are not, and neither is the far ocean', () => {

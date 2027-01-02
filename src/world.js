@@ -35,9 +35,16 @@ export class World {
       return { p, at, len: at.at(-1), x0, y0, x1, y1 };
     });
     this.places = [...Object.entries(pack.targets).map(([id, p]) => ({ id, ...p })), ...Object.entries(pack.landmarks).map(([id, p]) => ({ id, ...p, landmark: true }))];
-    this.cars = Array.from({ length: 46 }, () => ({ lane: null }));
+    this.cars = Array.from({ length: 46 }, (_, i) => ({ lane: null, rank: (i + 0.5) / 46 })); // low ranks drive anywhere, high ranks only in town
     this.clouds = Array.from({ length: 6 }, (_, i) => ({ x: (i * 197) % 760, y: ((i * 131) % 520), art: makeCloud(i) }));
     this.lightCities(); this.palette(0, 0);
+  }
+  /** For states with neon: how much of it there is on each part of the map. Strong by the water in the biggest cities, a touch along other beaches. */
+  neonMap(w, h) {
+    const { map, width: W, neon, shallows, targets } = this.pack, s = new Float32Array(w * h); if (!neon) return null;
+    for (let i = 0; i < map.length; i += 3) if (map[i] >= shallows[0] && map[i] <= shallows[1]) s[((i / W | 0) >> 2) * w + (i % W >> 2)] = 1;
+    const beach = soften(s, w, h, 5), big = Object.values(targets).filter((t) => t.r >= 20);
+    return beach.map((v, i) => { if (!v) return 0; const x = (i % w) * 4, y = ((i / w) | 0) * 4, d = Math.min(...big.map((t) => Math.hypot(t.x - x, t.y - y))); return 0.1 + 0.5 * Math.max(0, Math.min(1, (95 - d) / 55)); });
   }
   /**
    * Where city light falls, worked out once from the map itself. glowMap: how bright each pixel is lit, 0 to 255.
@@ -51,6 +58,8 @@ export class World {
       const c = map[i] & 127; if (!give[c]) continue; src[(y >> 2) * w + (x >> 2)] += give[c]; const k = kind[c]; if (!k) continue;
       const [first, share] = BULBS[k], n = Math.imul(x * 73856093 ^ y * 19349663, 1540483477) >>> 0, z = (n >>> 8) % 1000; if (z < share) bulbMap[i] = first + Math.floor((z / share) * (255 - first));
     }
+    const neon = this.neonMap(w, h); // the low two bits of a bulb choose its colour: 0 and 1 are neon, 2 and 3 are warm
+    if (neon) for (let i = 0; i < bulbMap.length; i++) if (bulbMap[i]) { const n = Math.imul(i, 2654435761) >>> 0; bulbMap[i] = Math.max(4, bulbMap[i] & 252) | ((n >>> 8 & 255) / 256 < neon[((i / W | 0) >> 2) * w + (i % W >> 2)] ? 0 : 2) | (n >>> 20 & 1); }
     const near = soften(src, w, h, 1), wide = soften(src, w, h, 5), at = new Float32Array(w * h); for (let i = 0; i < at.length; i++) at[i] = Math.min(255, near[i] * 87 + wide[i] * 107);
     for (let y = 0, i = 0; y < H; y++) {
       const v = Math.max(0, y / 4 - 0.375), j = v | 0, f = v - j; // smooth between the coarse points
@@ -75,7 +84,7 @@ export class World {
         if (!lv) { for (let q = 0; q < 3; q++) { const v = q ? (q === 1 ? gr : b) : r; tone[q] = (v + (l - v) * s) * k; } put(this.clear, i + out * 128, 1); }
       }
     });
-    this.sparks = [0.92, 0.55].flatMap((k) => SPARKS.map((c) => { const l = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11; return rgb(...c.map((v) => Math.round((v + (l - v) * g) * k))); }));
+    this.sparks = [0.92, 0.55].flatMap((k) => (this.pack.neon?.map((c) => [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16))) ?? SPARKS).map((c) => { const l = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11; return rgb(...c.map((v) => Math.round((v + (l - v) * g) * k))); }));
     this.clouding = L ? [0, 3, 6].map((i) => rgb(...L.cloud.slice(i, i + 3).map(Math.round))) : null;
   }
   /** Camera position (top-left, whole pixels) that centres a point, kept on the map. */
@@ -110,6 +119,11 @@ export class World {
       const X = cam.x + x, Y = cam.y + y; t = Math.floor(t * 6 + (BAYER[(Y & 3) * 4 + (X & 3)] + 0.5) / 16) / 6; if (t > 0) s.blend(x, y, mix(this.clear[map[Y * width + X]], tint, down ? 0.3 : 0.1), Math.min(1, t * power));
     }
   }
+  /** How many of the cars are out here, 0 to 1. Cities stay busy, country roads are quiet, and nearly empty late at night. */
+  busy(x, y) {
+    const g = this.glowMap[Math.floor(y) * this.pack.width + Math.floor(x)] ?? 0, town = Math.max(0, Math.min(1, (g - 45) / 130)), late = Math.min(1, (this.light?.glow ?? 0) / 1.35);
+    return town * (1 - late * 0.25) + (1 - town) * (0.24 - late * 0.19);
+  }
   traffic(s, cam, dt) {
     const near = (l) => l.x1 > cam.x - 20 && l.x0 < cam.x + SW + 20 && l.y1 > cam.y - 20 && l.y0 < cam.y + VIEW_H + 20;
     let local;
@@ -123,8 +137,9 @@ export class World {
       const t = (c.d - at[c.k]) / (at[c.k + 1] - at[c.k] || 1), side = c.v > 0 ? 1 : 0;
       const x = Math.floor(p[c.k][0] + (p[c.k + 1][0] - p[c.k][0]) * t) + side - cam.x, y = Math.floor(p[c.k][1] + (p[c.k + 1][1] - p[c.k][1]) * t) + side - cam.y;
       if (x < 0 || y < 0 || x >= SW || y >= VIEW_H) { c.gone += dt; continue; }
-      if (!(this.light?.glow > 0.4)) { s.px[y * SW + x] = c.color; continue; }
-      const [ax, ay] = p[c.k], [bx, by] = p[c.k + 1], q = (Math.hypot(bx - ax, by - ay) || 1) * Math.sign(c.v), ux = (bx - ax) / q, uy = (by - ay) / q, lamp = (d, ink, t) => { const Y = Math.round(y + uy * d); if (Y < VIEW_H) s.blend(Math.round(x + ux * d), Y, ink, t); };
+      const seen = Math.min(1, (this.busy(x + cam.x, y + cam.y) - c.rank) * 12); if (seen <= 0) continue; // fades as it leaves town
+      if (!(this.light?.glow > 0.4)) { if (seen === 1) s.px[y * SW + x] = c.color; else s.blend(x, y, c.color, seen); continue; }
+      const [ax, ay] = p[c.k], [bx, by] = p[c.k + 1], q = (Math.hypot(bx - ax, by - ay) || 1) * Math.sign(c.v), ux = (bx - ax) / q, uy = (by - ay) / q, lamp = (d, ink, t) => { const Y = Math.round(y + uy * d); if (Y < VIEW_H) s.blend(Math.round(x + ux * d), Y, ink, t * seen); };
       lamp(0, HEAD, 1); lamp(1, HEAD, 0.6); lamp(2, HEAD, 0.35); lamp(-1, TAIL, 0.9);
     }
   }

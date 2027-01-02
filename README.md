@@ -185,4 +185,4 @@ The game itself only needs the two files in `packs/`, so any tool that writes th
 
 ## Data sources
 
-US Census Bureau TIGER/Line and cartographic boundaries (2023), USGS National Hydrography Dataset, MRLC National Land Cover Database (2021), and Terrain Tiles on AWS.
+US Census Bureau TIGER/Line and cartographic boundaries (2023), USGS National Hydrography Dataset, MRLC National Land Cover Database (2021), and Terrain Tiles on AWS. Florida's reefs, seagrass and mangroves come from the Florida Fish and Wildlife Conservation Commission (Unified Reef Map v2.2 and Mangroves).

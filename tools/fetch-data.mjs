@@ -86,5 +86,17 @@ for (let o = 0; o < count; o += 2000)
     return b;
   }));
 
+// Extra maps only some states have, such as reefs and mangroves, as pages of simplified shapes.
+for (const { name, url, where, fields } of pack.shapes ?? []) {
+  const q = `${url}/query?` + new URLSearchParams({ where, outSR: '4326' }), { count: n } = JSON.parse(await get(`${q}&returnCountOnly=true&f=json`));
+  console.log(`${name}: ${n} shapes`);
+  for (let o = 0; o < n; o += 1000)
+    jobs.push(() => save(`${name}/${String(o).padStart(6, '0')}.json`, async () => {
+      const b = await get(`${q}&outFields=${fields}&orderByFields=OBJECTID&resultOffset=${o}&resultRecordCount=1000&maxAllowableOffset=0.0006&geometryPrecision=4&f=geojson`);
+      if (!JSON.parse(b).features) throw new Error(`bad ${name} page ${o}: ${b.toString().slice(0, 200)}`);
+      return b;
+    }));
+}
+
 await pool(jobs, 10);
 console.log('done');

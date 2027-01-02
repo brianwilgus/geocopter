@@ -301,16 +301,19 @@ function kindTable(pack) {
   if (!t) { t = new Uint8Array(128); for (const i of pack.terrain.open) t[i] = 1; for (const i of pack.terrain.water) t[i] = 2; kinds.set(pack, t); }
   return t;
 }
-/** { wet, open, inside } shares (0..1) of a small patch around a point. */
-function patch(pack, x, y) {
+/** { wet, open, inside } shares (0..1) of a small patch around a point. gap 1 looks at a patch half the size. */
+function patch(pack, x, y, gap = 2) {
   const t = kindTable(pack); let wet = 0, open = 0, inside = 0, n = 0;
-  for (let j = -6; j <= 6; j += 2) for (let i = -4; i <= 4; i += 2) {
+  for (let j = -3 * gap; j <= 3 * gap; j += gap) for (let i = -2 * gap; i <= 2 * gap; i += gap) {
     const X = Math.round(x) + i, Y = Math.round(y) + j; n++;
     if (X < 0 || Y < 0 || X >= pack.width || Y >= pack.height) { wet++; continue; }
     const v = pack.map[Y * pack.width + X], k = t[v & 127]; if (k === 2) wet++; else { if (k === 1) open++; if (v < 128) inside++; }
   }
   return { wet: wet / n, open: open / n, inside: inside / n };
 }
+const PUDDLE = 0.12; // how much of a small pad may be wet
+/** Is there room to land here, on a full pad or a small one? */
+const dry = (pack, x, y) => !patch(pack, x, y).wet || patch(pack, x, y, 1).wet <= PUDDLE;
 /** Is most of what's below another state's land? Open sea belongs to nobody, and a stray islet doesn't count. */
 function abroad(pack, x, y) {
   let n = 0;
@@ -322,22 +325,24 @@ function edgeAt(pack, x, y) {
   const edge = borderCheck(pack.outline, x, y), band = (pack.band ??= rubberBand(pack.outline));
   return { ...edge, away: edge.outside > RULES.edgeGrace && (abroad(pack, x, y) || borderCheck([band], x, y).outside > RULES.seaGrace) };
 }
-/** Best landing spot near a point: dry, inside the region, on open ground if it isn't much further. */
-function findGround(pack, x, y, reach = 160) {
-  let best = null, cost = Infinity;
-  for (let j = -reach; j <= reach; j += 4) for (let i = -reach; i <= reach; i += 4) {
+/** Best landing spot near a point: dry, inside the region, on open ground if it isn't much further. Small islands get a smaller pad. */
+function findGround(pack, x, y, reach = 160, gap = 2) {
+  let best = null, cost = Infinity; const hop = gap * 2;
+  for (let j = -reach; j <= reach; j += hop) for (let i = -reach; i <= reach; i += hop) {
     const d = Math.hypot(i, j); if (d > reach || d >= cost) continue;
-    const p = patch(pack, x + i, y + j); if (p.wet > 0) continue;
-    const c = d + (1 - p.open) * 45 + (1 - p.inside) * 120; if (c < cost) { cost = c; best = { x: Math.round(x + i), y: Math.round(y + j) }; }
+    const p = patch(pack, x + i, y + j, gap); if (p.wet > (gap > 1 ? 0 : PUDDLE)) continue;
+    const c = d + p.wet * 200 + (1 - p.open) * 45 + (1 - p.inside) * 120; if (c < cost) { cost = c; best = { x: Math.round(x + i), y: Math.round(y + j) }; }
   }
-  return best ?? { x, y }; // nothing dry in reach: settle where we are
+  return best ?? (gap > 1 ? findGround(pack, x, y, reach, 1) : { x, y }); // nothing dry in reach: settle where we are
 }
 /** Where a flight that ends at sea or abroad comes down: near the closest shore, looking wider while there are only islets too small to land on. */
 function findShore(pack, x, y) {
   const b = borderCheck(pack.outline, x, y), from = b.outside ? b : { x, y }; let at;
-  for (let reach = 160; reach <= 640; reach *= 2) { at = findGround(pack, from.x, from.y, reach); if (!patch(pack, at.x, at.y).wet) break; }
+  for (let reach = 160; reach <= 640; reach *= 2) { at = findGround(pack, from.x, from.y, reach); if (dry(pack, at.x, at.y)) break; }
   return at;
 }
+/** Where a passenger waits: beside the place, or on the nearest land if it stands in the water. */
+function findStop(pack, x, y) { const at = findGround(pack, x, y, 22); return dry(pack, at.x, at.y) ? at : findGround(pack, x, y, 60); }
 /** A random open spot well inside the region and away from the given places. */
 function randomStart(pack, avoid = [], rng = Math.random) {
   for (let n = 0; n < 4000; n++) {
@@ -385,7 +390,7 @@ class PassengerSession {
   choose(from) {
     const recent = new Set(this.items.slice(-FARES.memory).map((i) => i.id)), far = this.pool.filter((p) => Math.hypot(p.x - from.x, p.y - from.y) >= FARES.minTrip);
     const fresh = far.filter((p) => !recent.has(p.id)), from2 = fresh.length ? fresh : far, p = from2[Math.floor(this.rng() * from2.length)];
-    return { ...p, stand: findGround(this.pack, p.x, p.y, 22), status: 'open', job: this.items.length % 2 ? 'dropoff' : 'pickup' };
+    return { ...p, stand: findStop(this.pack, p.x, p.y), status: 'open', job: this.items.length % 2 ? 'dropoff' : 'pickup' };
   }
   /** Starts the clock on a trip. `stop` defaults to a fresh choice. */
   begin(pos, stop = this.choose(pos)) {
@@ -1077,9 +1082,16 @@ class World {
       return { p, at, len: at.at(-1), x0, y0, x1, y1 };
     });
     this.places = [...Object.entries(pack.targets).map(([id, p]) => ({ id, ...p })), ...Object.entries(pack.landmarks).map(([id, p]) => ({ id, ...p, landmark: true }))];
-    this.cars = Array.from({ length: 46 }, () => ({ lane: null }));
+    this.cars = Array.from({ length: 46 }, (_, i) => ({ lane: null, rank: (i + 0.5) / 46 })); // low ranks drive anywhere, high ranks only in town
     this.clouds = Array.from({ length: 6 }, (_, i) => ({ x: (i * 197) % 760, y: ((i * 131) % 520), art: makeCloud(i) }));
     this.lightCities(); this.palette(0, 0);
+  }
+  /** For states with neon: how much of it there is on each part of the map. Strong by the water in the biggest cities, a touch along other beaches. */
+  neonMap(w, h) {
+    const { map, width: W, neon, shallows, targets } = this.pack, s = new Float32Array(w * h); if (!neon) return null;
+    for (let i = 0; i < map.length; i += 3) if (map[i] >= shallows[0] && map[i] <= shallows[1]) s[((i / W | 0) >> 2) * w + (i % W >> 2)] = 1;
+    const beach = soften(s, w, h, 5), big = Object.values(targets).filter((t) => t.r >= 20);
+    return beach.map((v, i) => { if (!v) return 0; const x = (i % w) * 4, y = ((i / w) | 0) * 4, d = Math.min(...big.map((t) => Math.hypot(t.x - x, t.y - y))); return 0.1 + 0.5 * Math.max(0, Math.min(1, (95 - d) / 55)); });
   }
   /**
    * Where city light falls, worked out once from the map itself. glowMap: how bright each pixel is lit, 0 to 255.
@@ -1093,6 +1105,8 @@ class World {
       const c = map[i] & 127; if (!give[c]) continue; src[(y >> 2) * w + (x >> 2)] += give[c]; const k = kind[c]; if (!k) continue;
       const [first, share] = BULBS[k], n = Math.imul(x * 73856093 ^ y * 19349663, 1540483477) >>> 0, z = (n >>> 8) % 1000; if (z < share) bulbMap[i] = first + Math.floor((z / share) * (255 - first));
     }
+    const neon = this.neonMap(w, h); // the low two bits of a bulb choose its colour: 0 and 1 are neon, 2 and 3 are warm
+    if (neon) for (let i = 0; i < bulbMap.length; i++) if (bulbMap[i]) { const n = Math.imul(i, 2654435761) >>> 0; bulbMap[i] = Math.max(4, bulbMap[i] & 252) | ((n >>> 8 & 255) / 256 < neon[((i / W | 0) >> 2) * w + (i % W >> 2)] ? 0 : 2) | (n >>> 20 & 1); }
     const near = soften(src, w, h, 1), wide = soften(src, w, h, 5), at = new Float32Array(w * h); for (let i = 0; i < at.length; i++) at[i] = Math.min(255, near[i] * 87 + wide[i] * 107);
     for (let y = 0, i = 0; y < H; y++) {
       const v = Math.max(0, y / 4 - 0.375), j = v | 0, f = v - j; // smooth between the coarse points
@@ -1117,7 +1131,7 @@ class World {
         if (!lv) { for (let q = 0; q < 3; q++) { const v = q ? (q === 1 ? gr : b) : r; tone[q] = (v + (l - v) * s) * k; } put(this.clear, i + out * 128, 1); }
       }
     });
-    this.sparks = [0.92, 0.55].flatMap((k) => SPARKS.map((c) => { const l = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11; return rgb(...c.map((v) => Math.round((v + (l - v) * g) * k))); }));
+    this.sparks = [0.92, 0.55].flatMap((k) => (this.pack.neon?.map((c) => [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16))) ?? SPARKS).map((c) => { const l = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11; return rgb(...c.map((v) => Math.round((v + (l - v) * g) * k))); }));
     this.clouding = L ? [0, 3, 6].map((i) => rgb(...L.cloud.slice(i, i + 3).map(Math.round))) : null;
   }
   /** Camera position (top-left, whole pixels) that centres a point, kept on the map. */
@@ -1152,6 +1166,11 @@ class World {
       const X = cam.x + x, Y = cam.y + y; t = Math.floor(t * 6 + (BAYER[(Y & 3) * 4 + (X & 3)] + 0.5) / 16) / 6; if (t > 0) s.blend(x, y, mix(this.clear[map[Y * width + X]], tint, down ? 0.3 : 0.1), Math.min(1, t * power));
     }
   }
+  /** How many of the cars are out here, 0 to 1. Cities stay busy, country roads are quiet, and nearly empty late at night. */
+  busy(x, y) {
+    const g = this.glowMap[Math.floor(y) * this.pack.width + Math.floor(x)] ?? 0, town = Math.max(0, Math.min(1, (g - 45) / 130)), late = Math.min(1, (this.light?.glow ?? 0) / 1.35);
+    return town * (1 - late * 0.25) + (1 - town) * (0.24 - late * 0.19);
+  }
   traffic(s, cam, dt) {
     const near = (l) => l.x1 > cam.x - 20 && l.x0 < cam.x + SW + 20 && l.y1 > cam.y - 20 && l.y0 < cam.y + VIEW_H + 20;
     let local;
@@ -1165,8 +1184,9 @@ class World {
       const t = (c.d - at[c.k]) / (at[c.k + 1] - at[c.k] || 1), side = c.v > 0 ? 1 : 0;
       const x = Math.floor(p[c.k][0] + (p[c.k + 1][0] - p[c.k][0]) * t) + side - cam.x, y = Math.floor(p[c.k][1] + (p[c.k + 1][1] - p[c.k][1]) * t) + side - cam.y;
       if (x < 0 || y < 0 || x >= SW || y >= VIEW_H) { c.gone += dt; continue; }
-      if (!(this.light?.glow > 0.4)) { s.px[y * SW + x] = c.color; continue; }
-      const [ax, ay] = p[c.k], [bx, by] = p[c.k + 1], q = (Math.hypot(bx - ax, by - ay) || 1) * Math.sign(c.v), ux = (bx - ax) / q, uy = (by - ay) / q, lamp = (d, ink, t) => { const Y = Math.round(y + uy * d); if (Y < VIEW_H) s.blend(Math.round(x + ux * d), Y, ink, t); };
+      const seen = Math.min(1, (this.busy(x + cam.x, y + cam.y) - c.rank) * 12); if (seen <= 0) continue; // fades as it leaves town
+      if (!(this.light?.glow > 0.4)) { if (seen === 1) s.px[y * SW + x] = c.color; else s.blend(x, y, c.color, seen); continue; }
+      const [ax, ay] = p[c.k], [bx, by] = p[c.k + 1], q = (Math.hypot(bx - ax, by - ay) || 1) * Math.sign(c.v), ux = (bx - ax) / q, uy = (by - ay) / q, lamp = (d, ink, t) => { const Y = Math.round(y + uy * d); if (Y < VIEW_H) s.blend(Math.round(x + ux * d), Y, ink, t * seen); };
       lamp(0, HEAD, 1); lamp(1, HEAD, 0.6); lamp(2, HEAD, 0.35); lamp(-1, TAIL, 0.9);
     }
   }
@@ -1648,7 +1668,7 @@ const buttonAt = (p) => (TOUCH && p && p.x < SAFE.l + BUTTON + 6 ? [0, 1].findIn
 function titleLayout() {
   const n = titleRows().length;
   if (TALL) { const row = 21, w = Math.min(SW - 16, 200), h = 28 + n * row, y = SH - SAFE.b - 28 - h; return { x: (SW - w) >> 1, w, y, h, row, freeX: SW >> 1, freeY: (100 + SAFE.t + y) >> 1, head: 98 + SAFE.t, demoY: y - 10 }; }
-  const x = 6 + SAFE.l, w = 158, bottom = SH - SAFE.b, wide = TOUCH && SW - SAFE.l - SAFE.r >= 420, row = TOUCH ? Math.min(22, Math.floor((bottom - (wide ? 64 : 122)) / n)) : 15, h = 28 + n * row, y = wide ? Math.max(6 + SAFE.t, (bottom - 24 - h) >> 1) : TOUCH ? 66 + Math.max(0, (bottom - 94 - h) >> 1) : 172 - h;
+  const x = 6 + SAFE.l, w = 158, bottom = SH - SAFE.b, wide = TOUCH && SW - SAFE.l - SAFE.r >= 420, row = TOUCH ? Math.min(22, Math.floor((bottom - (wide ? 64 : 122)) / n)) : Math.min(15, Math.floor(90 / n)), h = 28 + n * row, y = wide ? Math.max(6 + SAFE.t, (bottom - 24 - h) >> 1) : TOUCH ? 66 + Math.max(0, (bottom - 94 - h) >> 1) : 172 - h;
   return { x, w, y, h, row, freeX: (x + w + SW - SAFE.r) >> 1, freeY: (bottom + 44) >> 1, head: 64, demoY: bottom - 34, wide };
 }
 const pauseLayout = () => { const row = TOUCH ? 21 : 14; return { row, y: Math.round(VIEW_H * (TALL ? 0.62 : 0.47)) - (TOUCH ? 8 : 0) }; };
@@ -1938,7 +1958,7 @@ function drawTitle() {
   screen.text('big', pack.name, L.wide ? L.freeX : mid, TALL ? top + 82 : 47, C.white, { align: 'center', outline: OUTLINE });
   const rows = titleRows();
   rows.forEach((r, i) => {
-    const y = L.y + 8 + i * L.row, on = i === menu; if (on) screen.shadeRect(L.x + 3, y - 4, L.w - 6, 14, C.orange, 0.55);
+    const y = L.y + 8 + i * L.row, on = i === menu; if (on) screen.shadeRect(L.x + 3, y - 4, L.w - 6, Math.min(14, L.row), C.orange, 0.55);
     screen.text('big', r.name, L.x + 8, y, on ? C.gold : C.pale, { shadow: C.shadow }); if (r.value) screen.text('small', on || TOUCH ? `< ${r.value} >` : r.value, L.x + L.w - 7, y + 1, on ? C.white : TOUCH ? C.pale : C.dim, { align: 'right' });
     else if (r.tag) screen.text('small', r.tag, L.x + L.w - 7, y + 1, ms % 900 < 600 ? C.gold : C.pale, { align: 'right' });
   });
