@@ -155,6 +155,7 @@ The tools need Node 22 or newer. There are no packages to install.
 | `src/hangar.js`, `src/garage.js` | How each helicopter is earned, and the garage screen |
 | `src/sky.js` | The light at each hour, what moves the sun, and the choice of skies |
 | `src/logbook.js`, `src/pages.js` | What the logbook remembers, and its pages |
+| `src/postcards.js`, `tools/lib/card.mjs` | The state picker: paints the postcards, from pictures cut out of each finished map |
 | `src/screen.js` | The pixel screen: 320x200 on a computer, or the device's own shape on a phone or tablet |
 | `packs/` | Finished maps the game loads, listed in `packs/index.json` |
 | `tools/packs/*.mjs` | One definition file per map: area, places, difficulty sets, labels |

@@ -8,6 +8,7 @@ import { decodePNG, encodePNG } from './lib/png.mjs';
 import { readShapes, albers, fillMask, inRings, blur, simplify } from './lib/geo.mjs';
 import { drawMap } from './lib/draw.mjs';
 import { ICONS } from './lib/icons.mjs';
+import { makeCard } from './lib/card.mjs';
 import { FONT, textWidth } from '../src/font.js';
 import { mapFrame } from '../src/projection.js';
 
@@ -204,13 +205,15 @@ const sets = [];
 for (const s of pack.sets) sets.push({ id: s.id, name: s.name, blurb: s.blurb, time: s.time, passenger: s.passenger, targets: [...(sets.find((q) => q.id === s.extends)?.targets ?? []), ...s.cities] });
 const [sx, sy] = toPx(pack.start).map(Math.round);
 const out = draft ? work : 'packs';
-writeFileSync(join(out, `${id}.json`), JSON.stringify({
+const built = {
   id, name: pack.name, regionNoun: pack.regionNoun, width: W, height: H, start: { x: sx, y: sy }, metersPerPixel: mpp,
   projection: pack.projection, originX: ox, originY: oy, landmarks: Object.fromEntries(Object.entries(sights).map(([key, l]) => [key, { ...l, ...story(key) }])), grid: { step: GRID_STEP, lines: grid2 },
   neon: pack.look?.neon, shallows: art.shallows, palette: art.palette, cycles: art.cycles, terrain: art.terrain, overview: art.overviewInfo,
   targets: Object.fromEntries(towns.map((t) => [t.id, { name: t.name, x: t.x, y: t.y, r: 14 + t.size * 1.6, tag: t.tag, lon: pack.towns[t.id][1], lat: pack.towns[t.id][2], ...story(t.id) }])),
   sets, shields, water, outline, lanes,
-}));
+};
+writeFileSync(join(out, `${id}.json`), JSON.stringify(built));
+writeFileSync(join(out, `${id}-card.json`), JSON.stringify(makeCard(built, art.map, pack.card)));
 writeFileSync(join(out, `${id}.bin`), deflateRawSync(Buffer.concat([art.map, art.overview]), { level: 9 }));
 const rgb = (idx, w, h) => { const o = Buffer.alloc(w * h * 3); for (let i = 0; i < w * h; i++) { const c = art.palette[idx[i] & 127], d = idx[i] & 128 ? 0.72 : 1; for (let k = 0; k < 3; k++) o[i * 3 + k] = c[k] * d; } return encodePNG(w, h, o); };
 writeFileSync(join(work, 'map.png'), rgb(art.map, W, H));

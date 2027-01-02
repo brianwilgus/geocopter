@@ -12,15 +12,16 @@ const LAMPS = [[46, 53, 0.7, 2], [54, 55, 1.6, 0], [56, 65, 3, 1], [69, 69, 6, 1
 const BULBS = [null, [1, 480], [60, 380], [90, 330]], SPARKS = [[255, 192, 88], [255, 224, 144], [255, 160, 56], [255, 240, 192]];
 const CARS = ['#c8322c', '#2c4c9c', '#2a2a34', '#7a3a8c', '#ffffff'].map(hex);
 
-export async function loadPack(id) {
+/** Downloads a map, still packed up. */
+export async function fetchPack(id) {
   const embedded = globalThis.MAP_PACKS?.[id]; // the single-file build carries its packs inside the page
-  let info, bytes;
-  if (embedded) { info = embedded.info; bytes = Uint8Array.from(atob(embedded.bin), (c) => c.charCodeAt(0)); }
-  else {
-    const [a, b] = await Promise.all([fetch(`packs/${id}.json`), fetch(`packs/${id}.bin`)]);
-    if (!a.ok || !b.ok) throw new Error(`could not load map pack "${id}"`);
-    info = await a.json(); bytes = new Uint8Array(await b.arrayBuffer());
-  }
+  if (embedded) return { info: embedded.info, bytes: Uint8Array.from(atob(embedded.bin), (c) => c.charCodeAt(0)) };
+  const [a, b] = await Promise.all([fetch(`packs/${id}.json`), fetch(`packs/${id}.bin`)]);
+  if (!a.ok || !b.ok) throw new Error(`could not load map pack "${id}"`);
+  return { info: await a.json(), bytes: new Uint8Array(await b.arrayBuffer()) };
+}
+/** Unpacks a downloaded map. This is the part that takes a lot of memory. */
+export async function openPack({ info, bytes }) {
   const raw = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
   const n = info.width * info.height;
   return { ...info, map: raw.subarray(0, n), overviewMap: raw.subarray(n) };

@@ -10,6 +10,12 @@ export default {
   bounds: { west: -87, south: 29.8, east: -80, north: 35.6 },
   start: [-83.45, 32.95],
 
+  // The postcard in the state picker. Each letter of the name is a window onto one place; the scene is drawn in src/postcards.js.
+  card: {
+    scene: 'hills', sky: ['#3c3a78', '#8a4a8c', '#e0687a', '#ff9a5c', '#ffd08a'], ink: '#7c2434',
+    letters: ['stonemountain', 'bigchicken', 'tallulah', 'brasstown', 'okefenokee', 'tybee', 'atlanta'], stamp: 'bigchicken',
+  },
+
   // size 1-5 controls the skyline drawn at the town centre and how close you must fly.
   towns: {
     atlanta: ['ATLANTA', -84.3900, 33.7550, 5],

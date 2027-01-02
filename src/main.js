@@ -1,6 +1,6 @@
 // Game flow: title, flight, results and free exploration.
 import { Screen, SW, SH, HUD_H, VIEW_H, TOUCH, TALL, SAFE, hex, rgb, mix, inside } from './screen.js';
-import { World, loadPack } from './world.js';
+import { World, fetchPack, openPack } from './world.js';
 import { Sky, lightAt, TIME } from './sky.js';
 import { OUTLINE } from './sprites.js';
 import { FLEET, craft, machineById } from './copters.js';
@@ -8,6 +8,7 @@ import { Hangar, clock } from './hangar.js';
 import { createGarage } from './garage.js';
 import { Logbook, today } from './logbook.js';
 import { createPages } from './pages.js';
+import { createPostcards } from './postcards.js';
 import { Session, RULES, borderCheck, rubberBand, holdBack, shuffled } from './session.js';
 import { PassengerSession } from './passenger.js';
 import { steer, turn } from './flight.js';
@@ -26,7 +27,7 @@ const chrome = (f) => (f < 0.42 ? mix(C.white, hex('#ffe07a'), f / 0.42) : f < 0
 const canvas = document.getElementById('game');
 const screen = new Screen(canvas), input = new Input(canvas), quality = new Quality();
 input.onUse = unlock;
-let packs = [], packIndex = 0, pack, world, state = 'loading', ms = 0, showFps = false;
+let packs = [], pack, world, state = 'loading', ms = 0, showFps = false;
 let heli, look, grey = 0, warned = 0, edge, session, card = 0, pinned = false, confetti = [], menu = 0, choice = 1, geo, rider = null, goodbye = null, showGrid = true, bank = 0, wasNear = false, lastTick = 0, paused = false, best = null;
 let stage = 'fly', stageTime = 0, spot = null, pace = 80, levels = { cities: 0, passenger: 0, practice: 0 }, pauseRow = 0, settings = false, settingsRow = 0, dust = [];
 let known = new Set(); // cities and landmarks named so far on this flight
@@ -43,12 +44,22 @@ const pages = createPages({ screen, input, C, chrome, book, hangar, sfx, radar, 
 function openBook() { cameFrom = state; state = 'logbook'; pages.open(); sfx.page(); }
 /** Writes a place in the logbook the first time it is passed on each flight. */
 function writeDown(id, name, more) { visited.add(id); if (!book.see(id, heli.craft.machine.id, today(), more)) return; note = { name, at: ms }; if (id !== session.target?.id && id !== 'wreck') sfx.page(); }
-const bestKey = (kind, set) => `best:${pack.id}:${kind === 'cities' ? '' : `${kind}:`}${set.id}`;
+const bestKey = (kind, set, map = pack.id) => `best:${map}:${kind === 'cities' ? '' : `${kind}:`}${set.id}`;
+const rack = createPostcards({ screen, input, C, chrome, sfx, stats: (id, sets) => ({ seen: book.seenOn(id), best: Math.max(0, ...sets.map((set) => store.get(bestKey('cities', { id: set }, id)))) }), pick: (i) => void travel(packs[i]) });
+function openRack(message) { state = 'postcards'; rack.open(packs, pack.id, message); }
 const MODES = [['cities', 'FIND CITIES'], ['passenger', 'PASSENGERS'], ['practice', 'FREE FLY']];
 
-async function usePack(i) {
-  packIndex = (i + packs.length) % packs.length; state = 'loading';
-  pack = await loadPack(packs[packIndex]); world = new World(pack); geo = mapFrame(pack); hangar.use(pack); book.use(pack); toTitle();
+/** Opens a map that has been downloaded. The old one is let go of first, because two big maps may not fit in a phone's memory. */
+async function unfold(box) {
+  pack = world = geo = session = resFor = resItems = ovFor = ovItems = null; hangar.use(null); book.close();
+  pack = await openPack(box); world = new World(pack); geo = mapFrame(pack); hangar.use(pack); book.use(pack); disk.write('map', pack.id); toTitle();
+}
+/** Goes to another map, or stays on this one if the other can't be downloaded. */
+async function travel(id) {
+  if (id === pack.id) { toTitle(); return; }
+  const from = pack.id; state = 'loading'; let old = null;
+  try { const box = await fetchPack(id); old = from; await unfold(box); }
+  catch (e) { console.error(e); try { if (old) await unfold(await fetchPack(old)); openRack('COULD NOT GET THAT MAP. TRY AGAIN.'); } catch (worse) { stuck(worse); } }
 }
 function resetHeli(at = pack.start, { machine, paint } = hangar.choice) { heli = { x: at.x, y: at.y, vx: 0, vy: 0, angle: 0, alt: 1, power: 1, spin: 0, craft: craft(machine, paint), stats: machine.stats }; look = { x: 0, y: 0 }; grey = 0; confetti = []; dust = []; edge = { outside: 0 }; stage = 'fly'; rider = goodbye = null; }
 function toTitle() { if (state === 'play') book.save(); note = null; state = 'title'; site = null; paused = settings = false; startDemo(); engine(0, 0); }
@@ -184,12 +195,13 @@ function update(dt) {
   if (input.take('fps')) showFps = !showFps;
   if (state === 'garage') { if (garage.update(dt)) toTitle(); return; }
   if (state === 'logbook') { if (pages.update()) state = cameFrom; return; }
+  if (state === 'postcards') { if (rack.update(dt)) toTitle(); return; }
   if (rewards.length && (state === 'title' || state === 'results')) { if (input.take('go') || input.take('pause') || input.click) { rewards.shift(); if (rewards.length) sfx.unlock(); else sfx.tick(); } return; }
   if (state === 'title') flyDemo(dt);
   if (settings) { updateSettings(); return; }
   if (state === 'title') {
     const rows = titleRows(), side = input.take('right') - input.take('left'); menu = move(menu, rows.length);
-    const L = titleLayout(), i = clicked(L.y + 8, L.row, rows.length, L.x + 79, 79 + (L.w - 158)); if (i >= 0) menu = i;
+    const L = titleLayout(), i = clicked(L.y + 15 - Math.ceil(L.row / 2), L.row, rows.length, L.x + 79, 79 + (L.w - 158)); if (i >= 0) menu = i;
     const row = rows[menu], cycle = side || (i >= 0 && input.click.x > L.x + L.w * 0.63 && row.change ? 1 : 0); // tapping the level changes it
     if (cycle && row.change) { sfx.tick(); row.change(cycle); } else if (input.take('go') || i >= 0) row.go?.();
   } else if (state === 'play') {
@@ -303,7 +315,7 @@ function drawPlay(dt) {
   if (session.phase === 'verdict') banner(cx, t.status === 'found' ? (session.practice ? 'FOUND!' : `FOUND! +${t.points}`) : "TIME'S UP - MISSED", t.name, t.status === 'found' ? C.green : C.red);
   if (site?.found && ms - site.found < 4200) banner(cx, 'THE COMPASS IS SPINNING...', 'CRASHED UFO FOUND!', hex('#8cffa0'), session.phase === 'fly' || edge.away ? 0 : 28);
   newPage(); if (stage === 'fly') warning(cam, cx); hud(); if (TOUCH) buttons();
-  if (paused) { const L = pauseLayout(), mid = midX(); screen.shadeRect(0, 0, SW, VIEW_H, C.shadow, 0.55); screen.text('big', 'PAUSED', mid, L.y - 30, chrome, { scale: 2, align: 'center', outline: OUTLINE }); ['RESUME', 'SETTINGS', 'QUIT TO TITLE'].forEach((n, i) => { const on = i === pauseRow; if (on || TOUCH) screen.rect(mid - 60, L.y - 3 - (TOUCH ? 3 : 0) + i * L.row, 120, TOUCH ? 18 : 12, on ? C.panelHi : C.panel); screen.text('small', n, mid, L.y + i * L.row, on ? C.gold : C.white, { align: 'center' }); }); }
+  if (paused) { const L = pauseLayout(), mid = midX(); screen.shadeRect(0, 0, SW, VIEW_H, C.shadow, 0.55); screen.text('big', 'PAUSED', mid, L.y - 30, chrome, { scale: 2, align: 'center', outline: OUTLINE }); ['RESUME', 'SETTINGS', 'QUIT TO TITLE'].forEach((n, i) => { const on = i === pauseRow; if (on || TOUCH) screen.rect(mid - 60, L.y - 3 - (TOUCH ? 3 : 0) + i * L.row, 120, TOUCH ? 17 : 11, on ? C.panelHi : C.panel); screen.text('small', n, mid, L.y + i * L.row, on ? C.gold : C.white, { align: 'center' }); }); }
 }
 function drawDust(cam) { for (const p of dust) { const y = Math.round(p.y) - cam.y; if (y < VIEW_H) for (const [i, j] of [[0, 0], [1, 0], [0, 1]]) screen.blend(Math.round(p.x) - cam.x + i, y + j, stage === 'landing' && spot?.wet ? hex('#d4f0ff') : hex('#f4e6ba'), Math.min(0.75, p.life * 1.8)); } }
 function drawConfetti(cam) { for (const p of confetti) { const y = Math.round(p.y) - cam.y; if (y < VIEW_H) screen.dot(Math.round(p.x) - cam.x, y, p.c); } }
@@ -433,7 +445,7 @@ function titleRows() {
     note: kind === 'cities' ? pack.sets[levels[kind]].blurb : kind === 'practice' ? 'NO TIMER, FOLLOW THE ARROW' : pack.sets[levels[kind]].passenger.landmarks ? 'CITIES AND LANDMARKS' : 'EVERY TRIP GETS TIGHTER',
     best: kind === 'practice' ? 0 : store.get(bestKey(kind, pack.sets[levels[kind]])),
   }));
-  if (packs.length > 1) rows.push({ name: 'MAP', value: pack.name, change: (d) => void usePack(packIndex + d), note: 'CHOOSE WHERE TO FLY' });
+  if (packs.length > 1) rows.push({ name: pack.regionNoun, value: pack.name, go: () => { sfx.page(); openRack(); }, note: 'PICK A POSTCARD AND GO THERE' });
   rows.push({ name: 'GARAGE', go: () => { state = 'garage'; garage.open(); sfx.select(); }, note: `${hangar.owned} OF ${FLEET.length} HELICOPTERS UNLOCKED`, value: null });
   rows.push({ name: 'LOGBOOK', go: openBook, note: book.unread ? `${book.unread} NEW PAGE${book.unread > 1 ? 'S' : ''} TO READ` : `${book.count} OF ${book.places.length} PLACES SEEN`, value: null, tag: book.unread ? `${book.unread} NEW` : '' });
   rows.push({ name: 'SETTINGS', go: openSettings, note: 'SKY, EFFECTS, GRID LINES, SOUND' }); return rows;
@@ -453,8 +465,8 @@ function drawTitle() {
   screen.text('big', pack.name, L.wide ? L.freeX : mid, TALL ? top + 82 : 47, C.white, { align: 'center', outline: OUTLINE });
   const rows = titleRows();
   rows.forEach((r, i) => {
-    const y = L.y + 8 + i * L.row, on = i === menu; if (on) screen.shadeRect(L.x + 3, y - 4, L.w - 6, Math.min(14, L.row), C.orange, 0.55);
-    screen.text('big', r.name, L.x + 8, y, on ? C.gold : C.pale, { shadow: C.shadow }); if (r.value) screen.text('small', on || TOUCH ? `< ${r.value} >` : r.value, L.x + L.w - 7, y + 1, on ? C.white : TOUCH ? C.pale : C.dim, { align: 'right' });
+    const y = L.y + 8 + i * L.row, on = i === menu, bar = Math.min(13, L.row - 1 + (L.row % 2)); if (on) screen.shadeRect(L.x + 3, y - ((bar - 7) >> 1), L.w - 6, bar, C.orange, 0.55); // an odd height, so the same room is left above and below the letters
+    screen.text('big', r.name, L.x + 8, y, on ? C.gold : C.pale, { shadow: C.shadow }); if (r.value) screen.text('small', r.change && (on || TOUCH) ? `< ${r.value} >` : r.value, L.x + L.w - 7, y + 1, on ? C.white : TOUCH ? C.pale : C.dim, { align: 'right' });
     else if (r.tag) screen.text('small', r.tag, L.x + L.w - 7, y + 1, ms % 900 < 600 ? C.gold : C.pale, { align: 'right' });
   });
   const row = rows[menu]; screen.text('small', row.note, L.x + 8, L.y + L.h - 16, C.white); if (row.best) screen.text('small', `BEST ${row.best}`, L.x + 8, L.y + L.h - 8, C.green);
@@ -518,9 +530,9 @@ function tick(now) { requestAnimationFrame(tick); const gap = now - last; last =
 function frame(gap) {
   screen.fit();
   const dt = Math.min(gap, 50) / 1000; if (!paused) { ms += dt * 1000; if (heli) heli.spin += dt * 21 * heli.power; }
-  if (state === 'loading') { screen.fill(C.ink); screen.text('big', 'LOADING MAP...', midX(), (SH >> 1) - 4, C.gold, { align: 'center' }); screen.present(); input.endFrame(); return; }
+  if (state === 'loading') { if (rack.ids.length) rack.drawTrip(ms); else { screen.fill(C.ink); screen.text('big', 'LOADING MAP...', midX(), (SH >> 1) - 4, C.gold, { align: 'center' }); } screen.present(); input.endFrame(); return; }
   update(dt); input.endFrame(); if (state === 'loading') return;
-  if (state === 'title') drawTitle(); else if (state === 'garage') garage.draw(ms); else if (state === 'logbook') pages.draw(ms); else if (state === 'play') drawPlay(dt); else if (state === 'results') drawResults(); else drawExplore(dt);
+  if (state === 'title') drawTitle(); else if (state === 'garage') garage.draw(ms); else if (state === 'logbook') pages.draw(ms); else if (state === 'postcards') rack.draw(ms); else if (state === 'play') drawPlay(dt); else if (state === 'results') drawResults(); else drawExplore(dt);
   if (settings) drawSettings();
   if (rewards.length && (state === 'title' || state === 'results')) garage.reward(rewards[0], ms, rewards.length > 1);
   if (showFps) { const s = `${Math.round(quality.fps)} FPS  ${quality.fx.name}`; const x = TOUCH ? SAFE.l + BUTTON + 6 : 0, y = SAFE.t; screen.rect(x, y, screen.width('small', s) + 4, 9, C.shadow); screen.text('small', s, x + 2, y + 2, C.white); }
@@ -528,9 +540,12 @@ function frame(gap) {
   screen.present();
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') { book.save(); paused = true; pauseRow = 0; engine(0, 0); } });
-window.geocopter = { get heli() { return heli; }, get session() { return session; }, get state() { return state; }, get stage() { return stage; }, get rider() { return rider; }, get known() { return known; }, get site() { return site; }, set site(at) { site = at; }, get rewards() { return rewards; }, get airtime() { return airtime; }, hangar, garage, book, pages, sky, get world() { return world; }, get menu() { return titleRows()[menu].name; }, rowAt(name) { const L = titleLayout(); return [L.x + 40, L.y + 11 + titleRows().findIndex((r) => r.name === name) * L.row]; }, get onScreen() { return heliOnScreen(); }, quality, step: frame }; // for debugging and tests
+window.geocopter = { get heli() { return heli; }, get session() { return session; }, get state() { return state; }, get stage() { return stage; }, get rider() { return rider; }, get known() { return known; }, get site() { return site; }, set site(at) { site = at; }, get rewards() { return rewards; }, get airtime() { return airtime; }, hangar, garage, book, pages, rack, sky, get world() { return world; }, get menu() { return titleRows()[menu].name; }, rowAt(name) { const L = titleLayout(); return [L.x + 40, L.y + 11 + titleRows().findIndex((r) => r.name === name) * L.row]; }, get onScreen() { return heliOnScreen(); }, quality, step: frame }; // for debugging and tests
 requestAnimationFrame(tick);
+function stuck(e) { console.error(e); document.getElementById('error').textContent = `The map could not be loaded: ${e.message}. Check your connection and reload the page.`; }
 (async () => {
-  try { packs = globalThis.MAP_PACKS ? Object.keys(globalThis.MAP_PACKS) : await (await fetch('packs/index.json')).json(); await usePack(0); }
-  catch (e) { console.error(e); document.getElementById('error').textContent = `The map could not be loaded: ${e.message}. Start the game with "npm start".`; }
+  try {
+    packs = globalThis.MAP_PACKS ? Object.keys(globalThis.MAP_PACKS) : await (await fetch('packs/index.json')).json(); const last = disk.read('map'), first = packs.includes(last) ? last : packs[0];
+    await unfold(await fetchPack(first).catch((e) => { if (first === packs[0]) throw e; return fetchPack(packs[0]); })); // the state played last, or the first one
+  } catch (e) { stuck(e); }
 })();

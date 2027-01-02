@@ -10,7 +10,7 @@ const drafts = process.argv.includes('--drafts') ? readdirSync(work).filter((id)
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.bin': 'application/octet-stream' };
 createServer(async (req, res) => {
   try {
-    const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)), draft = drafts.find((id) => path === normalize(`/packs/${id}.json`) || path === normalize(`/packs/${id}.bin`));
+    const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)), draft = drafts.find((id) => ['.json', '.bin', '-card.json'].some((end) => path === normalize(`/packs/${id}${end}`)));
     if (drafts.length && path === normalize('/packs/index.json')) { res.writeHead(200, { 'content-type': types['.json'], 'cache-control': 'no-store' }).end(JSON.stringify([...drafts, ...ready])); return; }
     const file = draft ? join(work, draft, path.split(sep).at(-1)) : join(root, path.endsWith(sep) ? `${path}index.html` : path);
     if (!file.startsWith(root + sep) || !types[extname(file)]) throw new Error('not served');

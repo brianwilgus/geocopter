@@ -11,6 +11,12 @@ export default {
   bounds: { west: -88.6, south: 23.9, east: -79.2, north: 31.8 },
   start: [-81.72, 28.25],
 
+  // The postcard in the state picker. Each letter of the name is a window onto one place.
+  card: {
+    scene: 'beach', sky: ['#2c2a78', '#8038a0', '#f0508c', '#ff8c70', '#ffd87c'], ink: '#0c5a74',
+    letters: ['southbeach', 'kennedy', 'sevenmile', 'disney', 'weekiwachee', 'skyway', 'everglades'], stamp: 'weekiwachee',
+  },
+
   // size 1-5 controls the skyline drawn at the town centre and how close you must fly.
   towns: {
     miami: ['MIAMI', -80.1936, 25.7743, 5],
