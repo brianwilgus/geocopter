@@ -4,6 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { boot, flyUntil, canvas, picture, saved, step, tap } from './lib/headless.mjs';
 import { encodePNG } from './lib/png.mjs';
+import { offlineFile } from './bundle.mjs';
 
 const root = new URL('../', import.meta.url), W = 120, H = 80;
 let seed = 7; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; }; // the same pictures every time
@@ -21,18 +22,20 @@ const shot = (name) => save(name, picture(), 0, 0, 320, 200, 3);
 const must = (ok, what) => { if (!ok) throw new Error(`could not take the picture: ${what}`); };
 
 // The game's screens
-function screens() {
+async function screens() {
   must(flyUntil(() => false, 0) === false, 'title'); step(420); shot('title');
   tap('Enter'); must(flyUntil(() => g.session.found >= 2 && g.stage === 'fly' && g.session.phase === 'fly' && g.session.glow(g.heli) > 0.45, 240), 'find cities'); shot('find-cities');
+  const pick = (name) => { for (let n = 0; n < 9 && g.menu !== name; n++) tap('ArrowDown'); must(g.menu === name, name); tap('Enter'); };
   const quit = () => { tap('Escape'); tap('ArrowUp'); tap('Enter'); must(g.state === 'title', 'back to the title'); };
-  quit(); tap('ArrowDown'); tap('Enter'); must(flyUntil(() => g.stage === 'stop', 120), 'passenger'); step(66); shot('passengers');
-  quit(); tap('ArrowDown'); tap('Enter'); must(flyUntil(() => g.stage === 'fly', 10), 'free fly'); must(flyUntil(() => g.session.found >= 1 && g.session.phase === 'fly', 120), 'free fly'); flyUntil(() => false, 1.2); shot('free-fly');
-  quit(); tap('ArrowDown'); tap('Enter'); must(g.state === 'garage', 'garage'); step(15); shot('garage'); tap('Escape');
-  tap('ArrowDown'); tap('Enter'); must(g.state === 'logbook', 'logbook'); for (const id of ['atlanta', 'macon', 'savannah', 'athens', 'helen', 'okefenokee', 'tybee', 'uga', 'plains']) { g.book.see(id, 'ranger', '2026-12-31'); g.book.read(id); } while (g.pages.shown.id !== 'bigchicken') tap('ArrowRight'); g.book.see('bigchicken', 'bumblebee', '2026-12-31'); step(3); shot('logbook'); tap('Escape');
-  tap('ArrowUp'); tap('ArrowUp'); tap('Enter'); must(flyUntil(() => g.stage === 'fly', 10) && g.session.practice, 'free fly at night'); tap('Tab'); g.known.add('atlanta');
+  quit(); pick('PASSENGERS'); must(flyUntil(() => g.stage === 'stop', 120), 'passenger'); step(66); shot('passengers');
+  quit(); pick('FREE FLY'); must(flyUntil(() => g.stage === 'fly', 10), 'free fly'); must(flyUntil(() => g.session.found >= 1 && g.session.phase === 'fly', 120), 'free fly'); flyUntil(() => false, 1.2); shot('free-fly');
+  quit(); pick('GARAGE'); must(g.state === 'garage', 'garage'); step(15); shot('garage'); tap('Escape');
+  pick('LOGBOOK'); must(g.state === 'logbook', 'logbook'); for (const id of ['atlanta', 'macon', 'savannah', 'athens', 'helen', 'okefenokee', 'tybee', 'uga', 'plains']) { g.book.see(id, 'ranger', '2026-12-31'); g.book.read(id); } while (g.pages.shown.id !== 'bigchicken') tap('ArrowRight'); g.book.see('bigchicken', 'bumblebee', '2026-12-31'); step(3); shot('logbook'); tap('Escape');
+  pick('STATE'); await g.rack.collect(); step(20); shot('states'); tap('Escape');
+  pick('FREE FLY'); must(flyUntil(() => g.stage === 'fly', 10) && g.session.practice, 'free fly at night'); tap('Tab'); g.known.add('atlanta');
   for (const [name, id, x, y, angle] of [['sunset', 'sunset', 1440, 1235, 0.9], ['night', 'lights', 560, 655, -0.75]]) { g.sky.id = id; for (let i = 0; i < 260; i++) { Object.assign(g.heli, { x, y, vx: 0, vy: 0, angle }); step(); } shot(name); }
 }
-if (!asked.length) screens();
+if (!asked.length) await screens();
 
 // A page for each state
 const clamp = (v, max) => Math.max(0, Math.min(max, v)), title = (s) => s.toLowerCase().replace(/(^|[ .-])[a-z]/g, (c) => c.toUpperCase());
@@ -85,6 +88,6 @@ Every city and landmark has a picture and a story. Pick a postcard to read about
 
 ${names.map(([id, name]) => `<a href="docs/${id}.md"><img src="docs/postcards/${id}.png" width="400" alt="Greetings from ${name}"></a>`).join('\n')}
 
-${names.map(([id, name]) => `- [Picture guide to ${name}](docs/${id}.md)`).join('\n')}
+${names.map(([id, name]) => `- **${name}:** [picture guide](docs/${id}.md), or [play it offline](dist/${offlineFile(id)})`).join('\n')}
 <!-- guide:end -->${after}`);
 process.exit(0);

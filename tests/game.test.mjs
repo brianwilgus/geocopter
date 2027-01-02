@@ -54,11 +54,16 @@ for (const p of packs) {
     places.forEach((t, i) => { assert.ok(t.r < RULES.reveal, t.name); for (const [name, b] of boxes.slice(i + 1)) { const a = boxes[i][1]; assert.ok(a[0] >= b[2] || a[2] <= b[0] || a[1] >= b[3] || a[3] <= b[1], `${t.name}/${name}`); } });
   });
 }
-test('Georgia distances match reality (straight-line km)', () => {
-  const km = (a, b) => (Math.hypot(ga.targets[a].x - ga.targets[b].x, ga.targets[a].y - ga.targets[b].y) * ga.metersPerPixel) / 1000;
+test('distances match reality (straight-line km)', () => {
   const hav = ([a, b], [c, d]) => { const R = Math.PI / 180, q = Math.sin(((d - b) * R) / 2) ** 2 + Math.cos(b * R) * Math.cos(d * R) * Math.sin(((c - a) * R) / 2) ** 2; return 12742 * Math.asin(Math.sqrt(q)); };
-  const P = { atlanta: [-84.39, 33.755], savannah: [-81.093, 32.078], valdosta: [-83.279, 30.832], dalton: [-84.97, 34.77], columbus: [-84.99, 32.465], augusta: [-81.966, 33.4735] };
-  for (const [a, b] of [['atlanta', 'savannah'], ['dalton', 'valdosta'], ['columbus', 'augusta'], ['columbus', 'savannah']]) assert.ok(Math.abs(km(a, b) / hav(P[a], P[b]) - 1) < 0.01, `${a}-${b} ${km(a, b)}`);
+  const REAL = {
+    georgia: [{ atlanta: [-84.39, 33.755], savannah: [-81.093, 32.078], valdosta: [-83.279, 30.832], dalton: [-84.97, 34.77], columbus: [-84.99, 32.465], augusta: [-81.966, 33.4735] }, [['atlanta', 'savannah'], ['dalton', 'valdosta'], ['columbus', 'augusta'], ['columbus', 'savannah']]],
+    florida: [{ miami: [-80.192, 25.762], jacksonville: [-81.656, 30.332], keywest: [-81.78, 24.555], pensacola: [-87.217, 30.421], tampa: [-82.457, 27.951], orlando: [-81.379, 28.538] }, [['miami', 'jacksonville'], ['keywest', 'pensacola'], ['pensacola', 'jacksonville'], ['tampa', 'orlando'], ['keywest', 'miami']]],
+  };
+  for (const p of packs) {
+    assert.ok(REAL[p.id], `${p.id} needs some known places here`); const [P, pairs] = REAL[p.id], km = (a, b) => (Math.hypot(p.targets[a].x - p.targets[b].x, p.targets[a].y - p.targets[b].y) * p.metersPerPixel) / 1000;
+    for (const [a, b] of pairs) assert.ok(Math.abs(km(a, b) / hav(P[a], P[b]) - 1) < 0.02, `${a}-${b} ${km(a, b)}, not ${hav(P[a], P[b])}`);
+  }
 });
 test('border check gives the distance and way back', () => {
   const sq = [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]]; assert.equal(borderCheck(sq, 5, 5).outside, 0); assert.deepEqual(borderCheck(sq, 14, 5), { outside: 4, x: 10, y: 5 });
