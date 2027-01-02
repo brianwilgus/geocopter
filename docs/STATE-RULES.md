@@ -78,12 +78,12 @@ Copy this list for each state. Steps marked **(stops you)** fail the map build o
 
 These parts of the project still assume that Georgia is the only map.
 
-- [ ] **State picker:** the title screen gets only a plain MAP row, and the game always opens on the first map. It needs a proper picker that remembers the last state played
+- [x] **State picker:** a rack of "Greetings from" postcards, and the game opens on the last state played. The row on the title screen appears once there are two maps. Each map file needs a `card` block: a scene (drawn in `src/postcards.js`), five sky colors, an ink color, one place for each letter of the name, and a landmark for the stamp. The map build cuts the pictures into `packs/<id>-card.json`
 - [ ] **Picture guide:** `tools/build-guide.mjs` only knows Georgia and writes straight into the README. Each state needs its own page
 - [ ] **Tests:** the map checks run on every map, but the tests that play whole games only use Georgia
 - [x] **Land colors:** a map's `look` can recolor the shared palette and swap in its own colors, up to 128 in all. The city lights find buildings and roads by their place in the palette, so those must not move. Florida uses all 128
-- [ ] **Swapping maps:** the game downloads one map at a time, but holds on to one old map after a swap. Let go of it before loading the next, because big states use much more memory
-- [ ] **Failed downloads:** if a map can't be downloaded during a swap, the game stays on the loading screen. It should go back to the last map and say what happened
+- [x] **Swapping maps:** the game downloads the next map, lets go of the old one, and only then unpacks the new one, because big states use much more memory
+- [x] **Failed downloads:** if a map can't be downloaded, the game stays on the state it was on and says so on the postcard rack
 - [ ] **Offline file:** `dist/geo-copter.html` packs in every map, and each one the size of Georgia adds about 2 MB. Decide whether to make one file per state
 
 Maps outside the lower 48 states also need different source data. The land cover source covers only those 48, and the road and river sources are US government ones.

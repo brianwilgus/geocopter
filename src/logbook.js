@@ -17,6 +17,10 @@ export class Logbook {
     this.seen = Object.fromEntries(Object.entries(parsed(this.disk.read(`log:${pack.id}`))).filter(([, v]) => v && typeof v === 'object'));
   }
   save() { this.disk.write(`log:${this.pack.id}`, JSON.stringify(this.seen)); this.disk.write('pilot', JSON.stringify(this.totals)); }
+  /** Lets go of the map, so that another can be loaded. */
+  close() { this.pack = null; this.places = this.pages = []; this.seen = {}; }
+  /** How many places have been seen on any map, open or not. */
+  seenOn(id) { return Object.entries(parsed(this.disk.read(`log:${id}`))).filter(([k, v]) => k !== 'wreck' && v && typeof v === 'object').length; }
   /** Writes a place down, once per flight. day: 2026-12-31. craft: the helicopter's id. Returns true for a new page. */
   see(id, craft, day, more = {}) {
     const old = this.seen[id]; if (old) old.times = (old.times || 0) + 1; else this.seen[id] = { day, craft, times: 1, ...more };

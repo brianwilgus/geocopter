@@ -7,7 +7,7 @@ import places from './packs/georgia-guide.mjs';
 const root = new URL('../', import.meta.url), W = 120, H = 80;
 let seed = 7; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; }; // the same pictures every time
 const g = await boot();
-const { Screen, SW, VIEW_H } = await import('../src/screen.js'), { World, loadPack } = await import('../src/world.js'), { hex } = await import('../src/screen.js');
+const { Screen, SW, VIEW_H } = await import('../src/screen.js'), { World, fetchPack, openPack } = await import('../src/world.js'), { hex } = await import('../src/screen.js');
 mkdirSync(new URL('docs/places/', root), { recursive: true });
 
 /** Saves part of a game picture, enlarged so each pixel stays a crisp square. */
@@ -32,7 +32,7 @@ tap('ArrowUp'); tap('ArrowUp'); tap('Enter'); must(flyUntil(() => g.stage === 'f
 for (const [name, id, x, y, angle] of [['sunset', 'sunset', 1440, 1235, 0.9], ['night', 'lights', 560, 655, -0.75]]) { g.sky.id = id; for (let i = 0; i < 260; i++) { Object.assign(g.heli, { x, y, vx: 0, vy: 0, angle }); step(); } shot(name); }
 
 // One picture per place
-const pack = await loadPack('georgia'), world = new World(pack), screen = new Screen(canvas), clamp = (v, max) => Math.max(0, Math.min(max, v));
+const pack = await openPack(await fetchPack('georgia')), world = new World(pack), screen = new Screen(canvas), clamp = (v, max) => Math.max(0, Math.min(max, v));
 function place(id, t, color) {
   const cam = { x: clamp(t.x - SW / 2, pack.width - SW), y: clamp(t.y - 87, pack.height - VIEW_H) };
   world.ground(screen, cam); world.labels(screen, cam); world.name(screen, cam, t, color);
