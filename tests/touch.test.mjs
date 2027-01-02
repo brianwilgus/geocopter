@@ -6,6 +6,7 @@ import { boot, canvas, finger, flyUntil, hold, step, tap, touchAt } from '../too
 let seed = 7; Math.random = () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; }; // the same flights every time
 const g = await boot(), UPRIGHT = [390, 664, { dpr: 3, touch: true }], SIDEWAYS = [844, 390, { dpr: 3, touch: true, insets: [47, 47, 0, 21] }];
 const turn = (phone) => { hold(...phone); step(); }, size = () => [canvas.width, canvas.height];
+const MODES = ['FIND CITIES', 'PASSENGERS', 'FREE FLY'];
 /** Steers by holding a finger in the direction of the goal, the way a player would. */
 function chase(done, seconds) {
   let down = false;
@@ -25,7 +26,7 @@ test('a computer gets 320x200, and a phone gets a screen of its own shape', () =
   }
 });
 test('upright: change the level, start, steer by finger, use both buttons, turn the phone, and finish', () => {
-  turn(UPRIGHT); const [w, h] = size(), row = (i) => h - 182 + 8 + i * 21 + 3;
+  turn(UPRIGHT); const [w, h] = size(), row = (i) => g.rowAt(MODES[i])[1];
   for (let n = 0; n < 3; n++) touchAt(190, row(0)); assert.equal(g.state, 'title'); // round to easy again
   touchAt(60, row(0)); assert.equal(g.state, 'play'); assert.equal(g.session.kind, 'cities'); assert.equal(g.session.set.id, 'easy');
   assert.ok(chase(() => g.session.found === 2 && g.session.phase === 'fly', 120), 'two cities by finger');
@@ -41,7 +42,7 @@ test('results: fly over the answers, come back, and return to the title by touch
   at(1); assert.equal(g.state, 'explore'); touchAt(200, canvas.height - 20); assert.equal(g.state, 'results'); at(3); assert.equal(g.state, 'title');
 });
 test('passengers and free fly work by touch', () => {
-  turn(UPRIGHT); const [w, h] = size(), row = (i) => h - 182 + 8 + i * 21 + 3, quit = () => { touchAt(12, 12); touchAt(w >> 1, Math.round((h - 36) * 0.62) - 8 + 42 + 3); assert.equal(g.state, 'title'); };
+  turn(UPRIGHT); const [w, h] = size(), row = (i) => g.rowAt(MODES[i])[1], quit = () => { touchAt(12, 12); touchAt(w >> 1, Math.round((h - 36) * 0.62) - 8 + 42 + 3); assert.equal(g.state, 'title'); };
   touchAt(60, row(1)); assert.equal(g.session.kind, 'passenger'); assert.ok(chase(() => g.session.delivered === 1, 120)); quit();
   touchAt(60, row(2)); assert.ok(g.session.practice); assert.ok(flyUntil(() => g.stage === 'fly', 10)); const first = g.session.target.id; touchAt(w - 20, h - 20); assert.notEqual(g.session.target.id, first); quit();
   touchAt(...g.rowAt('SETTINGS')); step(); touchAt(w >> 1, ((h - 179) >> 1) + 1 + 28 + 7 * 17); touchAt(60, row(0)); assert.equal(g.state, 'play', 'settings opened and closed');
@@ -63,5 +64,16 @@ test('the logbook works by touch, and every page fits its paper, on every shape 
     for (const box of [L.paper, L.back ?? L.paper, L.more ?? L.paper, L.photo, L.cell(0), L.cell(49)]) assert.ok(box[0] >= 0 && box[1] >= 0 && box[0] + box[2] <= w && box[1] + box[3] <= h, `${box} is off the ${w}x${h} screen`);
     for (let i = 0; i < 50; i++) { mid(L.cell(i)); assert.equal(g.pages.shown, g.book.pages[i]); assert.ok(g.pages.foot <= bottom - 2, `${g.pages.shown.id} ends at ${g.pages.foot}, below ${bottom} on ${w}x${h}`); }
     if (L.back) mid(L.back); else tap('Escape'); assert.equal(g.state, 'title');
+  }
+});
+test('going to another state, flying there and coming home works by touch, both ways up', async () => {
+  const travel = async (to) => {
+    touchAt(...g.rowAt('STATE')); assert.equal(g.state, 'postcards'); const n = g.rack.ids.indexOf(to);
+    for (let i = 0; i < 9; i++) { const L = g.rack.layout(); if (L.first === undefined ? g.rack.at === n : n >= L.first && n < L.first + L.per) break; if (L.more) touchAt(L.more[0] + 9, L.more[1] + 8); else touchAt(g.rack.at < n ? L.right[0] + 4 : L.left[2] - 4, L.y + 40); step(40); }
+    const L = g.rack.layout(), [x, y] = L.boxes[L.first === undefined ? 0 : n - L.first]; touchAt(x + 60, y + 60); for (let i = 0; i < 500 && g.state !== 'title'; i++) { step(); await new Promise((r) => setTimeout(r, 5)); } assert.equal(g.world.pack.id, to);
+  };
+  for (const phone of [UPRIGHT, SIDEWAYS]) {
+    turn(phone); assert.equal(g.state, 'title'); const home = g.world.pack.id;
+    for (const to of [...g.rack.ids.filter((id) => id !== home), home]) { await travel(to); touchAt(...g.rowAt('FREE FLY')); assert.equal(g.state, 'play'); assert.ok(chase(() => g.session.found === 1, 120), `a city in ${to}`); tap('Escape'); tap('ArrowUp'); tap('Enter'); assert.equal(g.state, 'title'); }
   }
 });

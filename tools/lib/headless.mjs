@@ -16,14 +16,14 @@ export function hold(w, h, { dpr = 1, touch = false, insets = [0, 0, 0, 0] } = {
   set('getComputedStyle', () => ({ getPropertyValue: (k) => `${insets[['--left', '--right', '--top', '--bottom'].indexOf(k)]}px` }));
 }
 const files = async (path) => { try { return new Response(readFileSync(new URL(path, root))); } catch { return new Response('Not found', { status: 404 }); } };
-/** Starts the game and waits for the title screen. fetch: stands in for the web server. */
-export async function boot({ fetch = files } = {}) {
+/** Starts the game and waits for the title screen. fetch: stands in for the web server. game: the script to start. */
+export async function boot({ fetch = files, game = '../../src/main.js' } = {}) {
   set('window', globalThis); hold(1280, 800);  set('navigator', {});
   set('addEventListener', (n, f) => (listeners[n] ??= []).push(f)); set('requestAnimationFrame', () => 0);
   set('document', { getElementById: () => canvas, addEventListener() {}, hidden: false });
   set('localStorage', { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, String(v)) });
   set('fetch', (path) => fetch(String(path), files));
-  await import('../../src/main.js');
+  await import(game);
   const g = globalThis.geocopter; for (let i = 0; i < 200 && g.state === 'loading'; i++) await new Promise((r) => setTimeout(r, 20));
   return g;
 }

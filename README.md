@@ -4,7 +4,8 @@ A 16-bit style geography game. Fly a helicopter over a pixel-art map and find ea
 
 **[Play it now](https://brianwilgus.github.io/geocopter/)** in your browser.
 
-- **Play offline:** open `dist/geo-copter.html`, or run `npm start` and go to http://localhost:8123
+- **Play offline:** each state is one file you can download and open in a browser, no internet needed. [Pick a state](#picture-guide)
+- **Run it yourself:** `npm start`, then go to http://localhost:8123
 - **Controls:** arrows or WASD to fly (or hold the mouse where you want to go), Tab for the flight log, P to pause, M for sound, F for the frame rate
 - **Phones and tablets:** play upright or sideways, and turn the device whenever you like. Hold a finger where you want to go. The two buttons in the top corner pause the game and open the flight log
 
@@ -21,6 +22,12 @@ Every mode has its own difficulty. Easy covers 10 major cities, Medium 16 and Ha
 | **Free Fly**<br>No timer and no score. An arrow, a distance and a compass direction lead you to the next city, and Enter skips to another. All the landmark names are shown, so this is the place to learn the map. | <img src="docs/free-fly.png" width="400" alt="Following the arrow with the flight log open"> |
 
 When a run ends, the results screen labels every place on the map, and you can fly around to see where the ones you missed were.
+
+### Choosing a state
+
+There are two to fly, Georgia and Florida. Pick **State** on the title screen and choose a postcard. The postmark counts the places you have seen there. Your helicopters come with you, each state keeps its own scores and logbook pages, and the game opens on the state you played last.
+
+<img src="docs/states.png" width="480" alt="Two postcards to choose from, with Georgia in front">
 
 ### Finding your way
 
@@ -84,8 +91,10 @@ Open Settings from the title screen or the pause menu. Choose the sky, or keep t
 Every city and landmark has a picture and a story. Pick a postcard to read about the places in that state.
 
 <a href="docs/georgia.md"><img src="docs/postcards/georgia.png" width="400" alt="Greetings from Georgia"></a>
+<a href="docs/florida.md"><img src="docs/postcards/florida.png" width="400" alt="Greetings from Florida"></a>
 
-- [Picture guide to Georgia](docs/georgia.md)
+- **Georgia:** [picture guide](docs/georgia.md), or [play it offline](dist/geo-copter-georgia.html)
+- **Florida:** [picture guide](docs/florida.md), or [play it offline](dist/geo-copter-florida.html)
 <!-- guide:end -->
 
 ## How it fits together
@@ -110,13 +119,13 @@ The tools need Node 22 or newer. There are no packages to install.
 
 The live site is served by GitHub Pages straight from `main`, so anything merged there goes live within a minute or two.
 
-After changing anything in `src/` or `packs/`, run `npm run build` to refresh the single-file version. Run `npm test` to check the rules and map data, and to play every mode from start to finish, by keyboard and by touch.
+After changing anything in `src/` or `packs/`, run `npm run build` to refresh the offline files in `dist/`, one for each state. Run `npm test` to check the rules and map data, and to play every mode from start to finish, by keyboard and by touch.
 
 ## Changing destinations on an existing map
 
 Edit `towns` and `sets` in `tools/packs/georgia.mjs`, then run `npm run map && npm run build`. A set can hold any kind of place, as long as it has a name and a longitude/latitude.
 
-Every map has the same number of landmarks as cities, currently 24 of each in Georgia. The map build stops with an error if they differ, and `npm test` checks it too.
+Every map has the same number of landmarks as cities, currently 24 of each. The map build stops with an error if they differ, and `npm test` checks it too.
 
 To add a landmark, draw its icon in `tools/lib/icons.mjs` and list it under `landmarks` in the map's definition file with a name and position.
 

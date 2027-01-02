@@ -73,7 +73,7 @@ Copy this list for each state. Steps marked **(stops you)** fail the map build o
 **Finish**
 
 - [ ] Picture guide made with `node tools/build-guide.mjs florida`, and looked over. It opens with the `about` lines from the map's definition file. The README links to it once the state is in `packs/index.json` and `npm run guide` has run
-- [ ] README updated
+- [ ] README updated. `npm run guide` adds the state's guide and offline links
 
 ## To do before the second state
 
@@ -81,10 +81,10 @@ These parts of the project still assume that Georgia is the only map.
 
 - [x] **State picker:** a rack of "Greetings from" postcards, and the game opens on the last state played. The row on the title screen appears once there are two maps. Each map file needs a `card` block: a scene (drawn in `src/postcards.js`), five sky colors, an ink color, one place for each letter of the name, and a landmark for the stamp. The map build cuts the pictures into `packs/<id>-card.json`
 - [x] **Picture guide:** each state has its own page in `docs/`, and the README links to them by postcard
-- [ ] **Tests:** the map checks run on every map, but the tests that play whole games only use Georgia
+- [x] **Tests:** the map checks run on every map, and `tests/ending.test.mjs` plays every mode to the end on every state
 - [x] **Land colors:** a map's `look` can recolor the shared palette and swap in its own colors, up to 128 in all. The city lights find buildings and roads by their place in the palette, so those must not move. Florida uses all 128
 - [x] **Swapping maps:** the game downloads the next map, lets go of the old one, and only then unpacks the new one, because big states use much more memory
 - [x] **Failed downloads:** if a map can't be downloaded, the game stays on the state it was on and says so on the postcard rack
-- [ ] **Offline file:** `dist/geo-copter.html` packs in every map, and each one the size of Georgia adds about 2 MB. Decide whether to make one file per state
+- [x] **Offline files:** `npm run build` makes one file per state in `dist/`, so each download stays small. They have no state picker, because each holds one map
 
 Maps outside the lower 48 states also need different source data. The land cover source covers only those 48, and the road and river sources are US government ones.
